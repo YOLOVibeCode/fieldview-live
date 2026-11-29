@@ -55,6 +55,7 @@ function game(over: Partial<DirectStreamEvent> = {}): DirectStreamEvent {
     eventSlug: '20261122-fc-storm',
     title: 'Sting vs FC Storm',
     streamUrl: null,
+    streamUrlPinnedAt: null,
     scheduledStartAt: new Date('2026-11-22T16:00:00.000Z'),
     reminderSentAt: null,
     status: 'active',
