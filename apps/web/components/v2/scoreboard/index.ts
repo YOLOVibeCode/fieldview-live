@@ -22,6 +22,9 @@ export type { ScoreboardChangeListProps } from './ScoreboardChangeList';
 export { ClockEditSheet } from './ClockEditSheet';
 export type { ClockEditSheetProps } from './ClockEditSheet';
 
+export { HalfEditSheet } from './HalfEditSheet';
+export type { HalfEditSheetProps } from './HalfEditSheet';
+
 export { GameClock } from './GameClock';
 export type { GameClockProps } from './GameClock';
 

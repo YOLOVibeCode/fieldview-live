@@ -53,7 +53,7 @@ import { AdminBroadcast } from '@/components/v2/chat/AdminBroadcast';
 import { GameEventToast } from '@/components/v2/chat/GameEventToast';
 import { ScoreAlertsOptIn } from '@/components/v2/chat/ScoreAlertsOptIn';
 import { confirmGameEvent, reportGameEvent, resolveGameEvent } from '@/lib/api/gameEvents';
-import { ClockEditSheet, EdgeScoreTab, MiniScoreOverlay, Scoreboard, ScoreboardChangeList, toOverlayPendingEvent } from '@/components/v2/scoreboard';
+import { ClockEditSheet, EdgeScoreTab, HalfEditSheet, MiniScoreOverlay, Scoreboard, ScoreboardChangeList, toOverlayPendingEvent } from '@/components/v2/scoreboard';
 import type { OverlayCrowdsourceProps } from '@/components/v2/scoreboard';
 import { pickPendingOverlayEvent } from '@/lib/chat/pickPendingOverlayEvent';
 import { useScoreboardData } from '@/hooks/useScoreboardData';
@@ -836,6 +836,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
     team?: 'home' | 'away';
   } | null>(null);
   const [clockSheetOpen, setClockSheetOpen] = useState(false);
+  const [halfSheetOpen, setHalfSheetOpen] = useState(false);
 
   const overlayCrowdsource = useMemo((): OverlayCrowdsourceProps | undefined => {
     if (!reporting) return undefined;
@@ -1115,6 +1116,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                       sportId={scoreboardData.sportId ?? bootstrap?.sport}
                       crowdsource={overlayCrowdsource}
                       onEditClock={scoreboardEditable ? () => setClockSheetOpen(true) : undefined}
+                      onEditPeriod={scoreboardEditable ? () => setHalfSheetOpen(true) : undefined}
                       onCommitScore={scoreboardEditable ? commitScore : undefined}
                     />
                   )}
@@ -1290,6 +1292,15 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
             await scoreHistory.refresh();
           }}
           onClose={() => setClockSheetOpen(false)}
+        />
+        <HalfEditSheet
+          isOpen={halfSheetOpen}
+          sportId={scoreboardData.sportId ?? bootstrap?.sport ?? 'soccer'}
+          onSave={async (period) => {
+            await scoreboardData.setPeriod(period);
+            await scoreHistory.refresh();
+          }}
+          onClose={() => setHalfSheetOpen(false)}
         />
         {reporting && (
           <ReportEventSheet
@@ -1494,6 +1505,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                     time={scoreboardData.time}
                     mode="minimal"
                     editable={scoreboardEditable}
+                    onChangeHalf={() => setHalfSheetOpen(true)}
                     onScoreUpdate={scoreboardData.updateScore}
                     data-testid="scoreboard-v2"
                   />
@@ -1549,6 +1561,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                         time={scoreboardData.time}
                         mode="sidebar"
                         editable={scoreboardEditable}
+                        onChangeHalf={() => setHalfSheetOpen(true)}
                         onScoreUpdate={commitScore}
                         data-testid="scoreboard-v2"
                       />
@@ -1794,6 +1807,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                       sportId={scoreboardData.sportId ?? bootstrap?.sport}
                       crowdsource={overlayCrowdsource}
                       onEditClock={scoreboardEditable ? () => setClockSheetOpen(true) : undefined}
+                      onEditPeriod={scoreboardEditable ? () => setHalfSheetOpen(true) : undefined}
                       onCommitScore={scoreboardEditable ? commitScore : undefined}
                     />
                   )}
@@ -2353,6 +2367,15 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
             await scoreHistory.refresh();
           }}
           onClose={() => setClockSheetOpen(false)}
+        />
+        <HalfEditSheet
+          isOpen={halfSheetOpen}
+          sportId={scoreboardData.sportId ?? bootstrap?.sport ?? 'soccer'}
+          onSave={async (period) => {
+            await scoreboardData.setPeriod(period);
+            await scoreHistory.refresh();
+          }}
+          onClose={() => setHalfSheetOpen(false)}
         />
         {reporting && (
           <ReportEventSheet
