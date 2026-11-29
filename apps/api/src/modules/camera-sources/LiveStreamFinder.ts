@@ -4,6 +4,7 @@
  * button and the scheduled sync, so no provider logic is repeated.
  */
 
+import { BadRequestError } from '../../lib/errors';
 import { logger } from '../../lib/logger';
 import type {
   CameraSourceRecord,
@@ -13,6 +14,7 @@ import type {
 
 import {
   ConnectionExpiredError,
+  type ICameraProvider,
   type ICameraProviderRegistry,
   type ILiveStreamFinder,
   type LiveStream,
@@ -82,26 +84,78 @@ export class LiveStreamFinder implements ILiveStreamFinder {
       const secrets = this.vault.open(source.secrets, scope);
       await this.resealIfStale(source, secrets, scope);
 
+      try {
+        const streams = await provider.lister.listLive({
+          id: source.id,
+          ownerAccountId: source.ownerAccountId,
+          provider: source.provider,
+          config: source.config,
+          secrets,
+        });
+        return outcome('ok', streams);
+      } catch (err) {
+        if (err instanceof ConnectionExpiredError) {
+          return this.refreshExpiredSession(source, provider, secrets, scope, outcome);
+        } else {
+          throw err;
+        }
+      }
+    } catch (err) {
+      logger.error({ err, cameraSourceId: source.id, provider: source.provider }, 'Camera source lookup failed');
+      return outcome('error');
+    }
+  }
+
+  /**
+   * Sign in once with the stored password. A refused password is deleted and
+   * never retried. No password means the coach must reconnect.
+   */
+  private async refreshExpiredSession(
+    source: CameraSourceRecord,
+    provider: ICameraProvider,
+    secrets: Record<string, string>,
+    scope: SecretScope,
+    outcome: (status: SourceHealth, streams?: LiveStream[]) => SourceOutcome
+  ): Promise<SourceOutcome> {
+    const password = secrets.password;
+    if (!password) {
+      await this.markNeedsReconnect(source.id, source.provider);
+      return outcome('needs_reconnect');
+    }
+
+    try {
+      const email = typeof source.config.email === 'string' ? source.config.email : '';
+      const clubUrl = typeof source.config.clubUrl === 'string' ? source.config.clubUrl : '';
+      const refreshed = await provider.connector.connect({ email, clubUrl, password });
+      const nextSecrets = { ...refreshed.secrets, password };
+      await this.sourceWriter.updateSecrets(source.id, this.vault.seal(nextSecrets, scope));
       const streams = await provider.lister.listLive({
         id: source.id,
         ownerAccountId: source.ownerAccountId,
         provider: source.provider,
         config: source.config,
-        secrets,
+        secrets: nextSecrets,
       });
       return outcome('ok', streams);
     } catch (err) {
-      if (err instanceof ConnectionExpiredError) {
-        // Remember it, so we stop calling the provider with a dead credential.
-        await this.sourceWriter.setStatus(source.id, 'needs_reconnect').catch((writeErr) => {
-          logger.error({ err: writeErr, cameraSourceId: source.id }, 'Could not mark camera source needs_reconnect');
+      if (err instanceof BadRequestError || err instanceof ConnectionExpiredError) {
+        const rest = { ...secrets };
+        delete rest.password;
+        await this.sourceWriter.updateSecrets(source.id, this.vault.seal(rest, scope)).catch((writeErr) => {
+          logger.error({ err: writeErr, cameraSourceId: source.id }, 'Could not drop refused camera password');
         });
-        logger.warn({ cameraSourceId: source.id, provider: source.provider }, 'Camera source needs reconnecting');
+        await this.markNeedsReconnect(source.id, source.provider);
         return outcome('needs_reconnect');
       }
-      logger.error({ err, cameraSourceId: source.id, provider: source.provider }, 'Camera source lookup failed');
-      return outcome('error');
+      throw err;
     }
+  }
+
+  private async markNeedsReconnect(cameraSourceId: string, provider: string): Promise<void> {
+    await this.sourceWriter.setStatus(cameraSourceId, 'needs_reconnect').catch((writeErr) => {
+      logger.error({ err: writeErr, cameraSourceId }, 'Could not mark camera source needs_reconnect');
+    });
+    logger.warn({ cameraSourceId, provider }, 'Camera source needs reconnecting');
   }
 
   /** Upgrade secrets stored in an older format or under a rotated key. Best effort: never blocks a lookup. */

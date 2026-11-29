@@ -109,8 +109,8 @@ function ProviderCard({ provider, onChange }: ProviderCardProps) {
           </span>
         </div>
         <CardDescription>
-          FieldView signs in to {displayName} once to get a session, stores that session encrypted, and does not keep
-          your password.
+          FieldView stores your {displayName} password encrypted, uses it only to sign in again when the session ends,
+          and deletes it when you disconnect.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -198,8 +198,8 @@ function ProviderCard({ provider, onChange }: ProviderCardProps) {
             className="rounded-lg border p-3 space-y-2"
           >
             <p className="text-sm">
-              Disconnect {displayName}? FieldView will delete the stored session. You will need your password to connect
-              again.
+              Disconnect {displayName}? FieldView will delete the stored session and password. You will need your
+              password to connect again.
             </p>
             <div className="flex gap-2">
               <Button

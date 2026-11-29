@@ -30,7 +30,7 @@ describe('VeoConnector', () => {
     });
   });
 
-  it('turns an email + password into a session via the seeder, and does not keep the password', async () => {
+  it('turns an email + password into a session and keeps the password sealed with it', async () => {
     const seed = vi.fn(async () => '_session=seeded');
     const verifySession = vi.fn(async () => {});
     const connector = new VeoConnector({ verifySession, sessionSeeder: { seed } });
@@ -39,8 +39,7 @@ describe('VeoConnector', () => {
 
     expect(seed).toHaveBeenCalledWith({ email: 'coach@example.com', password: 'pw' });
     expect(verifySession).toHaveBeenCalledWith('_session=seeded');
-    expect(result.secrets).toEqual({ sessionCookie: '_session=seeded' });
-    expect(JSON.stringify(result)).not.toContain('pw');
+    expect(result.secrets).toEqual({ sessionCookie: '_session=seeded', password: 'pw' });
   });
 
   it('rejects input with neither a password nor a session cookie', async () => {
