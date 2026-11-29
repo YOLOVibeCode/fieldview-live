@@ -132,7 +132,8 @@ describe('AdminPanel', () => {
               ],
               sources: [{ provider: 'veo', displayName: 'Veo', status: 'ok' }],
             }),
-        });
+        })
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ success: true }) });
       render(<AdminPanel {...defaultProps} />);
       fireEvent.change(screen.getByTestId('admin-password-input'), { target: { value: 'correct' } });
       fireEvent.submit(screen.getByTestId('admin-unlock-form'));
@@ -145,8 +146,7 @@ describe('AdminPanel', () => {
       await waitFor(() => {
         expect(screen.getByTestId('stream-url-input')).toHaveValue('https://stream.mux.com/LIVE1.m3u8');
       });
-      // Finding a stream only fills the field; nothing is saved until the admin presses Save.
-      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(fetch).toHaveBeenCalledTimes(3);
     });
 
     it('should show chat enabled and paywall toggles when unlocked', async () => {

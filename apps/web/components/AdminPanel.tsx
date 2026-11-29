@@ -13,13 +13,14 @@
 
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { FindLiveStreamButton } from './FindLiveStreamButton';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { ArrowLeftRight, Eye, EyeOff, Lock } from 'lucide-react';
 import { ApiError, apiRequest } from '@/lib/api-client';
+import { useOwnerAdminUnlock } from '@/hooks/useOwnerAdminUnlock';
 import { getUnlockAdminMessage, getUserFriendlyMessage } from '@/lib/error-messages';
 import { ErrorToast } from '@/components/v2/ErrorToast';
 import { sportRegistry } from '@fieldview/data-model';
@@ -123,51 +124,19 @@ export function AdminPanel({ slug, parentSlug, initialSettings, onAuthSuccess }:
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [broadcastError, setBroadcastError] = useState('');
 
-  const ownerUnlockAttempted = useRef(false);
+  const {
+    adminToken: ownerUnlockToken,
+    canEditPayments: ownerCanEditPayments,
+    viewerInfo: ownerViewerInfo,
+  } = useOwnerAdminUnlock(authSlug);
 
-  // Auto-unlock with owner JWT when available (no password prompt)
   useEffect(() => {
-    if (isUnlocked || ownerUnlockAttempted.current || typeof window === 'undefined') return;
-    const ownerToken = localStorage.getItem('owner_token');
-    if (!ownerToken) return;
-    ownerUnlockAttempted.current = true;
-    setIsUnlocking(true);
-    
-    apiRequest<{
-      token: string;
-      viewerToken?: string;
-      viewerId?: string;
-      displayName?: string;
-      gameId?: string;
-      canEditPayments?: boolean;
-    }>(`/api/direct/${encodeURIComponent(authSlug)}/unlock-admin`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${ownerToken}`,
-      },
-      body: JSON.stringify({}),
-    })
-      .then((data) => {
-        if (data.token) {
-          setAdminToken(data.token);
-          setCanEditPayments(data.canEditPayments === true);
-          setIsUnlocked(true);
-          const viewerInfo = data.viewerToken
-            ? {
-                viewerToken: data.viewerToken as string,
-                viewerId: data.viewerId as string,
-                displayName: data.displayName as string,
-                gameId: data.gameId as string,
-              }
-            : undefined;
-          onAuthSuccess?.(data.token, viewerInfo);
-        }
-      })
-      .catch((err) => {
-        setToastError(getUnlockAdminMessage(err));
-      })
-      .finally(() => setIsUnlocking(false));
-  }, [isUnlocked, slug, onAuthSuccess]);
+    if (!ownerUnlockToken || isUnlocked) return;
+    setAdminToken(ownerUnlockToken);
+    setCanEditPayments(ownerCanEditPayments);
+    setIsUnlocked(true);
+    onAuthSuccess?.(ownerUnlockToken, ownerViewerInfo);
+  }, [ownerUnlockToken, ownerCanEditPayments, ownerViewerInfo, isUnlocked, onAuthSuccess]);
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();

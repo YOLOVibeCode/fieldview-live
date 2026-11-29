@@ -77,6 +77,8 @@ import { PlayByPlayFeed } from '@/components/v2/plays/PlayByPlayFeed';
 import { WelcomeMessageBanner, isWelcomeDismissed } from '@/components/v2/WelcomeMessageBanner';
 import { NotifyMeForm } from '@/components/v2/NotifyMeForm';
 import { ViewerIdentityBar } from '@/components/v2/ViewerIdentityBar';
+import { CoachLiveStreamOffer } from '@/components/CoachLiveStreamOffer';
+import { useOwnerAdminUnlock } from '@/hooks/useOwnerAdminUnlock';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4301';
 
@@ -252,6 +254,9 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
   const [welcomeBannerDismissed, setWelcomeBannerDismissed] = useState(false);
   const [showNotifyMe, setShowNotifyMe] = useState(false);
   const isPortrait = isMobile && orientation === 'portrait';
+  const unlockSlug =
+    (bootstrap?.parentSlug || bootstrap?.slug?.split('/')[0] || '').toLowerCase() || null;
+  const { adminToken: ownerAdminToken, viewerInfo: ownerViewerInfo } = useOwnerAdminUnlock(unlockSlug);
 
   const handlePlayerStatus = useCallback(
     (next: 'loading' | 'playing' | 'offline' | 'incoming' | 'error') => {
@@ -468,6 +473,17 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
     gameId: effectiveGameId,
     slug: bootstrap?.slug // Use bootstrap.slug, not config.slug
   });
+
+  useEffect(() => {
+    if (!ownerAdminToken) return;
+    setAdminJwt(ownerAdminToken);
+    setIsAdmin(true);
+    if (ownerViewerInfo) {
+      viewer.setExternalIdentity(ownerViewerInfo);
+    }
+    // viewer identity is stable for this page load; do not re-run on its identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownerAdminToken, ownerViewerInfo]);
 
   // Global viewer authentication for cross-stream support
   const globalAuth = useGlobalViewerAuth();
@@ -1042,6 +1058,13 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                     </div>
                     <h2 className="text-lg font-bold mb-1">Stream Offline</h2>
                     <p className="text-gray-400 text-xs">No stream configured</p>
+                    {ownerAdminToken && bootstrap?.slug && (
+                      <CoachLiveStreamOffer
+                        slug={bootstrap.slug}
+                        adminToken={ownerAdminToken}
+                        onAttached={() => window.location.reload()}
+                      />
+                    )}
                     {bootstrap?.scheduledStartAt && (
                       <div className="mt-3">
                         <p className="text-blue-400 text-xs mb-2">
@@ -1693,6 +1716,13 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                     </div>
                     <h2 className="text-2xl md:text-3xl font-bold mb-3 tracking-tight">Stream Offline</h2>
                     <p className="text-gray-400 text-sm md:text-base mb-6">No stream URL configured yet</p>
+                    {ownerAdminToken && bootstrap?.slug && (
+                      <CoachLiveStreamOffer
+                        slug={bootstrap.slug}
+                        adminToken={ownerAdminToken}
+                        onAttached={() => window.location.reload()}
+                      />
+                    )}
                     {bootstrap?.scheduledStartAt && (
                       <p className="text-blue-400 text-sm mb-4">
                         Scheduled: {new Date(bootstrap.scheduledStartAt).toLocaleString()}
