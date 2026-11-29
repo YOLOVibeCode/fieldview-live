@@ -6,9 +6,19 @@
 /** The public site, for code that runs where there is no browser window. */
 const PUBLIC_SITE = 'https://fieldview.live';
 
-/** The address viewers open to watch the game page with this slug. */
+/** Encode each path piece, keep `/` between a team page and a game. */
 export function directStreamUrl(origin: string, slug: string): string {
-  return `${origin.replace(/\/+$/, '')}/direct/${encodeURIComponent(slug)}`;
+  const path = slug
+    .split('/')
+    .filter(Boolean)
+    .map((part) => encodeURIComponent(part))
+    .join('/');
+  return `${origin.replace(/\/+$/, '')}/direct/${path}`;
+}
+
+/** Watch link for a game under a team page (`/direct/stingquinn/20261122-fc-storm`). */
+export function directGameUrl(origin: string, parentSlug: string, eventSlug: string): string {
+  return directStreamUrl(origin, `${parentSlug}/${eventSlug}`);
 }
 
 /** The address the way people read it: no https:// in front. */

@@ -350,6 +350,147 @@ paths:
               schema:
                 $ref: '../components/schemas.yaml#/components/schemas/ErrorResponse'
 
+  /owners/direct-streams/{id}/games:
+    get:
+      tags:
+        - Owners
+      summary: List games on a team page
+      operationId: listOwnerTeamPageGames
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Games on this team page
+        '401':
+          $ref: '../../components/responses.yaml#/components/responses/Unauthorized'
+        '404':
+          description: Team page not found for this owner
+    post:
+      tags:
+        - Owners
+      summary: Add a game under a team page
+      description: |
+        The coach supplies opponent, kickoff, and home or away. The server builds the
+        address, title, and scoreboard names.
+      operationId: createOwnerTeamPageGame
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [opponent, startsAt, home]
+              properties:
+                opponent:
+                  type: string
+                startsAt:
+                  type: string
+                  format: date-time
+                home:
+                  type: boolean
+                timeZone:
+                  type: string
+                  description: IANA zone used for the date in the address. Defaults to America/Chicago.
+      responses:
+        '201':
+          description: Game created
+        '400':
+          description: Invalid body
+        '401':
+          $ref: '../../components/responses.yaml#/components/responses/Unauthorized'
+        '404':
+          description: Team page not found for this owner
+
+  /owners/direct-streams/{id}/games/{gameId}:
+    patch:
+      tags:
+        - Owners
+      summary: Edit a game on a team page
+      operationId: updateOwnerTeamPageGame
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                opponent:
+                  type: string
+                startsAt:
+                  type: string
+                  format: date-time
+                home:
+                  type: boolean
+                title:
+                  type: string
+      responses:
+        '200':
+          description: Game updated
+        '401':
+          $ref: '../../components/responses.yaml#/components/responses/Unauthorized'
+        '404':
+          description: Game or team page not found
+
+  /owners/direct-streams/{id}/games/{gameId}/archive:
+    post:
+      tags:
+        - Owners
+      summary: Archive a game on a team page
+      operationId: archiveOwnerTeamPageGame
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: gameId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Game archived
+        '401':
+          $ref: '../../components/responses.yaml#/components/responses/Unauthorized'
+        '404':
+          description: Game or team page not found
+
   /owners/me/text-commands/history:
     get:
       tags:
