@@ -28,7 +28,7 @@ const VEO_CONNECT_FIELDS: readonly ConnectField[] = [
     name: 'password',
     label: 'Veo password',
     type: 'password',
-    help: 'Used once to sign in to Veo. FieldView does not keep it.',
+    help: 'Stored encrypted. Used only to sign in again when the Veo session ends. Deleted when you disconnect.',
   },
 ];
 

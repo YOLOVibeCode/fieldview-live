@@ -39,7 +39,12 @@ const veo = (over: Partial<CameraProviderInfo> = {}): CameraProviderInfo => ({
   connectFields: [
     { name: 'email', label: 'Veo login email', type: 'email', placeholder: 'coach@example.com' },
     { name: 'clubUrl', label: 'Veo club page', type: 'url', help: 'Open your club in Veo and copy the address.' },
-    { name: 'password', label: 'Veo password', type: 'password', help: 'Used once to sign in.' },
+    {
+      name: 'password',
+      label: 'Veo password',
+      type: 'password',
+      help: 'Stored encrypted. Used only to sign in again when the Veo session ends. Deleted when you disconnect.',
+    },
   ],
   connection: null,
   ...over,
@@ -82,7 +87,7 @@ describe('Owner streaming providers page', () => {
     expect(screen.getByLabelText('Veo login email')).toHaveAttribute('type', 'email');
     expect(screen.getByLabelText('Veo club page')).toHaveAttribute('type', 'url');
     expect(screen.getByLabelText('Veo password')).toHaveAttribute('type', 'password');
-    expect(screen.getByText('Used once to sign in.')).toBeInTheDocument();
+    expect(screen.getByText(/uses it only to sign in again/i)).toBeInTheDocument();
     expect(screen.getByTestId('btn-connect-veo')).toHaveTextContent('Connect Veo');
     expect(screen.queryByTestId('btn-disconnect-veo')).not.toBeInTheDocument();
   });
