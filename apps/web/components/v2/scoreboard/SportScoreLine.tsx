@@ -32,6 +32,8 @@ export interface SportScoreLineProps {
   crowdsource?: Pick<OverlayCrowdsourceProps, 'enabled' | 'onTapTeam' | 'onTapPeriod'>;
   /** Tap the clock to set the linesman time. */
   onEditClock?: () => void;
+  /** Tap the period to change the half. Does not move the clock. */
+  onEditPeriod?: () => void;
   /** Commit a score when viewer editing is allowed. */
   onCommitScore?: (team: 'home' | 'away', score: number) => void | Promise<void>;
   variant: 'overlay' | 'bar';
@@ -59,6 +61,34 @@ function JerseyPatch({ color, highlight }: { color: string; highlight?: string }
   );
 }
 
+function PeriodControl({
+  period,
+  onEditPeriod,
+}: {
+  period?: string;
+  onEditPeriod?: () => void;
+}) {
+  if (!period) return null;
+  if (!onEditPeriod) {
+    return (
+      <span data-testid="overlay-period" className="font-medium">
+        {period}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      data-testid="btn-change-half"
+      aria-label="Change the half"
+      onClick={(e) => stopAnd(e, onEditPeriod)}
+      className="rounded px-0.5 font-medium hover:bg-white/15"
+    >
+      <span data-testid="overlay-period">{period}</span>
+    </button>
+  );
+}
+
 function resolveHideClock(sportId: string | undefined): boolean {
   if (!sportId) return false;
   try {
@@ -78,6 +108,7 @@ function OverlayScoreLine({
   hideClock,
   crowdsource,
   onEditClock,
+  onEditPeriod,
   onCommitScore,
 }: {
   homeTeam: TeamData;
@@ -87,6 +118,7 @@ function OverlayScoreLine({
   hideClock: boolean;
   crowdsource: SportScoreLineProps['crowdsource'];
   onEditClock?: () => void;
+  onEditPeriod?: () => void;
   onCommitScore?: (team: 'home' | 'away', score: number) => void | Promise<void>;
 }) {
   const reporting = crowdsource?.enabled === true;
@@ -152,7 +184,8 @@ function OverlayScoreLine({
         </button>
       ) : (
         <span className="flex items-center gap-1 shrink-0 mr-3 whitespace-nowrap text-white/90">
-          {periodClockContent}
+          <PeriodControl period={period} onEditPeriod={onEditPeriod} />
+          {clockNode}
         </span>
       )}
 
@@ -336,6 +369,7 @@ export function SportScoreLine({
   time,
   crowdsource,
   onEditClock,
+  onEditPeriod,
   onCommitScore,
   variant,
   className,
@@ -353,6 +387,7 @@ export function SportScoreLine({
           hideClock={hideClock}
           crowdsource={crowdsource}
           onEditClock={onEditClock}
+          onEditPeriod={onEditPeriod}
           onCommitScore={onCommitScore}
         />
       </div>

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 
+import { BadRequestError } from '../../../lib/errors';
 import type { CameraSourceRecord } from '../../../repositories/ICameraSourceRepository';
 import {
   ConnectionExpiredError,
@@ -109,6 +110,83 @@ describe('LiveStreamFinder', () => {
       streams: [],
       sources: [{ provider: 'veo', displayName: 'Veo', status: 'needs_reconnect' }],
     });
+  });
+
+  it('signs in again with the stored password when the session has ended', async () => {
+    const listLive = vi
+      .fn()
+      .mockRejectedValueOnce(new ConnectionExpiredError())
+      .mockResolvedValueOnce([LIVE]);
+    const connect = vi.fn(async () => ({
+      config: { email: 'coach@example.com', clubUrl: 'https://app.veo.co/clubs/x/' },
+      secrets: { sessionCookie: 'new-cookie' },
+    }));
+    const veo: ICameraProvider = {
+      id: 'veo',
+      displayName: 'Veo',
+      connectFields: [],
+      lister: { listLive },
+      connector: { connect },
+    };
+    const { finder, setStatus, updateSecrets } = setup(
+      [
+        record({
+          config: { email: 'coach@example.com', clubUrl: 'https://app.veo.co/clubs/x/' },
+          secrets: { sessionCookie: 'sealed-cookie', password: 'sealed-pw' },
+        }),
+      ],
+      veo
+    );
+
+    const result = await finder.findForOwner(OWNER);
+
+    expect(connect).toHaveBeenCalledWith({
+      email: 'coach@example.com',
+      clubUrl: 'https://app.veo.co/clubs/x/',
+      password: 'open:sealed-pw',
+    });
+    expect(updateSecrets).toHaveBeenCalledWith('cs-1', {
+      sessionCookie: 'sealed(owner-1/veo):new-cookie',
+      password: 'sealed(owner-1/veo):open:sealed-pw',
+    });
+    expect(setStatus).not.toHaveBeenCalled();
+    expect(result.streams).toEqual([LIVE]);
+    expect(result.sources[0]?.status).toBe('ok');
+  });
+
+  it('deletes the password and asks to reconnect when Veo refuses it', async () => {
+    const veo: ICameraProvider = {
+      id: 'veo',
+      displayName: 'Veo',
+      connectFields: [],
+      lister: {
+        listLive: vi.fn(async () => {
+          throw new ConnectionExpiredError();
+        }),
+      },
+      connector: {
+        connect: vi.fn(async () => {
+          throw new BadRequestError('Veo did not accept that email or password');
+        }),
+      },
+    };
+    const { finder, setStatus, updateSecrets } = setup(
+      [
+        record({
+          config: { email: 'coach@example.com', clubUrl: 'https://app.veo.co/clubs/x/' },
+          secrets: { sessionCookie: 'sealed-cookie', password: 'sealed-pw' },
+        }),
+      ],
+      veo
+    );
+
+    const result = await finder.findForOwner(OWNER);
+
+    expect(updateSecrets).toHaveBeenCalledWith('cs-1', {
+      sessionCookie: 'sealed(owner-1/veo):open:sealed-cookie',
+    });
+    expect(setStatus).toHaveBeenCalledWith('cs-1', 'needs_reconnect');
+    expect(result.sources[0]?.status).toBe('needs_reconnect');
   });
 
   it('marks the source needs_reconnect when its credential has expired', async () => {

@@ -72,7 +72,7 @@ export function rewriteHierarchicalPublicDirectPath(
   const pathOnly = qIndex === -1 ? raw : raw.slice(0, qIndex);
   const qs = qIndex === -1 ? '' : raw.slice(qIndex);
   const m = pathOnly.match(/^\/direct\/([^/]+)\/([^/]+)\/(.+)$/);
-  if (m) {
+  if (m && m[2].toLowerCase() !== 'viewer') {
     const parent = m[1];
     const eventSlug = m[2];
     const rest = m[3];

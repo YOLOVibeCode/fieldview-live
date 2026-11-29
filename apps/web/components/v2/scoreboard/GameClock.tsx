@@ -19,6 +19,7 @@ export interface GameClockProps {
   time?: string;
   variant?: 'default' | 'compact';
   className?: string;
+  onChangeHalf?: () => void;
 }
 
 /**
@@ -31,6 +32,7 @@ export function GameClock({
   time,
   variant = 'default',
   className,
+  onChangeHalf,
 }: GameClockProps) {
   // Don't render if no data
   if (!period && !time) return null;
@@ -47,9 +49,21 @@ export function GameClock({
       )}
     >
       {period && (
-        <div className="font-semibold uppercase tracking-wide">
-          {period}
-        </div>
+        onChangeHalf ? (
+          <button
+            type="button"
+            data-testid="btn-panel-change-half"
+            aria-label="Change the half"
+            onClick={onChangeHalf}
+            className="font-semibold uppercase tracking-wide rounded px-2 py-1 hover:bg-white/10"
+          >
+            {period}
+          </button>
+        ) : (
+          <div className="font-semibold uppercase tracking-wide">
+            {period}
+          </div>
+        )
       )}
       {time && (
         <div className={cn(

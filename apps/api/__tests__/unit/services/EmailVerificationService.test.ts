@@ -4,7 +4,7 @@
  * Test-first approach following TDD principles.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { EmailVerificationService } from '../../../src/services/EmailVerificationService';
 import type { IEmailVerificationReader, IEmailVerificationWriter } from '../../../src/repositories/IEmailVerificationRepository';
 import type { IViewerIdentityReader, IViewerIdentityWriter } from '../../../src/repositories/IViewerIdentityRepository';
@@ -57,6 +57,10 @@ describe('EmailVerificationService', () => {
       viewerWriter,
       emailProvider
     );
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   describe('issueToken', () => {
@@ -323,6 +327,57 @@ describe('EmailVerificationService', () => {
         subject: expect.stringContaining('Verify'),
         html: expect.stringContaining('token123'),
       });
+    });
+
+    it('builds the verify link from APP_URL', async () => {
+      vi.stubEnv('APP_URL', 'https://dev.fieldview.live/');
+      vi.mocked(viewerReader.getById).mockResolvedValue({
+        id: 'viewer-1',
+        email: 'test@example.com',
+        firstName: 'Test',
+        lastName: 'User',
+        phoneE164: null,
+        smsOptOut: false,
+        optOutAt: null,
+        createdAt: new Date(),
+        lastSeenAt: null,
+        wantsReminders: true,
+        emailVerifiedAt: null,
+      });
+
+      await service.sendVerificationEmail('viewer-1', 'stream-1', 'token123', 'Test Stream');
+
+      expect(emailProvider.sendEmail).toHaveBeenCalledWith({
+        to: 'test@example.com',
+        subject: expect.stringContaining('Verify'),
+        html: expect.stringContaining('https://dev.fieldview.live/verify?token=token123'),
+      });
+    });
+
+    it('falls back to https://fieldview.live when APP_URL is unset', async () => {
+      vi.stubEnv('APP_URL', '');
+      vi.stubEnv('WEB_BASE_URL', 'http://localhost:3000');
+      vi.mocked(viewerReader.getById).mockResolvedValue({
+        id: 'viewer-1',
+        email: 'test@example.com',
+        firstName: 'Test',
+        lastName: 'User',
+        phoneE164: null,
+        smsOptOut: false,
+        optOutAt: null,
+        createdAt: new Date(),
+        lastSeenAt: null,
+        wantsReminders: true,
+        emailVerifiedAt: null,
+      });
+
+      await service.sendVerificationEmail('viewer-1', 'stream-1', 'token123', 'Test Stream');
+
+      expect(emailProvider.sendEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          html: expect.stringContaining('https://fieldview.live/verify?token=token123'),
+        })
+      );
     });
   });
 });

@@ -167,9 +167,10 @@ describe('OwnerDashboardPage text commands card', () => {
 
     expect(getTextCommands).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('empty-earnings')).toBeInTheDocument();
-    expect(screen.getByTestId('card-games')).toBeInTheDocument();
+    expect(screen.getByTestId('list-getting-started')).toBeInTheDocument();
     expect(screen.getByTestId('card-camera-sources')).toBeInTheDocument();
     expect(screen.getByTestId('card-earnings')).toBeInTheDocument();
+    expect(screen.queryByTestId('card-games')).not.toBeInTheDocument();
     expect(screen.queryByTestId('card-text-commands')).not.toBeInTheDocument();
   });
 
@@ -228,7 +229,11 @@ describe('OwnerDashboardPage direct streams card', () => {
     );
     expect(cards[0]).toBe('card-direct-streams');
     const card = screen.getByTestId('card-direct-streams');
-    expect(card).toHaveTextContent('Direct Streams');
+    expect(card).toHaveTextContent('Team pages');
+    expect(screen.getByTestId('list-getting-started')).toBeInTheDocument();
+    expect(screen.getByTestId('link-start-team-page')).toHaveAttribute('href', '/owners/direct-streams');
+    expect(screen.getByTestId('link-start-veo')).toHaveAttribute('href', '/owners/camera-sources');
+    expect(screen.getByTestId('link-start-first-game')).toHaveAttribute('href', '/owners/direct-streams');
     for (const [slug, title] of [
       ['tigers-vs-hawks', 'Tigers vs Hawks'],
       ['jv-final', 'JV Final'],
@@ -244,7 +249,7 @@ describe('OwnerDashboardPage direct streams card', () => {
     const manage = screen.getByTestId('link-direct-streams');
     expect(card).toContainElement(manage);
     expect(manage).toHaveAttribute('href', '/owners/direct-streams');
-    expect(manage).toHaveTextContent('Manage direct streams');
+    expect(manage).toHaveTextContent('Manage team pages');
   });
 
   it("copies a page's link", async () => {
@@ -270,7 +275,7 @@ describe('OwnerDashboardPage direct streams card', () => {
     expect(screen.getByTestId('row-direct-link-game-1')).toBeInTheDocument();
     expect(screen.getByTestId('row-direct-link-game-5')).toBeInTheDocument();
     expect(screen.queryByTestId('row-direct-link-game-6')).not.toBeInTheDocument();
-    expect(screen.getByTestId('text-more-direct-streams')).toHaveTextContent('2 more on the Direct Streams page');
+    expect(screen.getByTestId('text-more-direct-streams')).toHaveTextContent('2 more on the Team pages screen');
   });
 
   it('says nothing about more pages when all of them fit', async () => {
@@ -289,7 +294,7 @@ describe('OwnerDashboardPage direct streams card', () => {
     expect(screen.getByTestId('empty-direct-streams')).toHaveTextContent('No game pages yet');
     const create = screen.getByTestId('link-direct-streams');
     expect(create).toHaveAttribute('href', '/owners/direct-streams');
-    expect(create).toHaveTextContent('Create a game page');
+    expect(create).toHaveTextContent('Create a team page');
     expect(screen.queryByTestId(/^row-direct-link-/)).not.toBeInTheDocument();
   });
 
@@ -301,8 +306,8 @@ describe('OwnerDashboardPage direct streams card', () => {
     expect(screen.getByTestId('error-direct-streams')).toHaveTextContent('could not be loaded');
     expect(screen.getByTestId('link-direct-streams')).toHaveAttribute('href', '/owners/direct-streams');
     expect(screen.queryByTestId('empty-direct-streams')).not.toBeInTheDocument();
-    expect(screen.getByTestId('card-games')).toBeInTheDocument();
     expect(screen.getByTestId('card-earnings')).toBeInTheDocument();
+    expect(screen.queryByTestId('card-games')).not.toBeInTheDocument();
   });
 
   it('says it is loading until the pages arrive', async () => {
@@ -311,7 +316,7 @@ describe('OwnerDashboardPage direct streams card', () => {
     await renderDashboard();
 
     expect(screen.getByTestId('loading-direct-streams')).toBeInTheDocument();
-    expect(screen.getByTestId('link-direct-streams')).toHaveTextContent('Manage direct streams');
+    expect(screen.getByTestId('link-direct-streams')).toHaveTextContent('Manage team pages');
     expect(screen.queryByTestId('empty-direct-streams')).not.toBeInTheDocument();
     expect(screen.queryByTestId('error-direct-streams')).not.toBeInTheDocument();
   });

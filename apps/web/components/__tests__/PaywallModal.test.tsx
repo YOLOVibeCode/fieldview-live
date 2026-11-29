@@ -59,4 +59,11 @@ describe('PaywallModal', () => {
     render(<PaywallModal {...defaultProps} paymentsReady={false} />);
     expect(screen.getByTestId('btn-paywall-already-paid')).toBeInTheDocument();
   });
+
+  it('links to Terms and Privacy on the viewer form', () => {
+    render(<PaywallModal {...defaultProps} />);
+    const links = screen.getByTestId('legal-links-paywall');
+    expect(links.querySelector('[data-testid="link-terms"]')).toHaveAttribute('href', '/terms');
+    expect(links.querySelector('[data-testid="link-privacy"]')).toHaveAttribute('href', '/privacy');
+  });
 });

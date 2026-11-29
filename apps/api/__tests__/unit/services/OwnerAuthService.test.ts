@@ -1,6 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { TERMS_VERSION } from '@fieldview/data-model';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { OwnerAuthService } from '@/services/OwnerAuthService';
 import { BadRequestError, UnauthorizedError } from '@/lib/errors';
+import { sendEmail } from '@/lib/email';
 import type {
   IOwnerAccountWriter,
   IOwnerUserReader,
@@ -11,6 +13,13 @@ import type { OwnerAccount, OwnerUser } from '@prisma/client';
 // Mock dependencies
 vi.mock('@/lib/password');
 vi.mock('@/lib/jwt');
+vi.mock('@/lib/email', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/email')>();
+  return {
+    ...actual,
+    sendEmail: vi.fn().mockResolvedValue(undefined),
+  };
+});
 
 describe('OwnerAuthService', () => {
   let service: OwnerAuthService;
@@ -31,6 +40,12 @@ describe('OwnerAuthService', () => {
       create: vi.fn(),
     };
     service = new OwnerAuthService(mockAccountWriter, mockUserReader, mockUserWriter);
+    vi.mocked(sendEmail).mockClear();
+    vi.mocked(sendEmail).mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   describe('register', () => {
@@ -83,7 +98,97 @@ describe('OwnerAuthService', () => {
         email: 'test@example.com',
         passwordHash: 'hashed-password',
         role: 'owner_admin',
+        termsAcceptedAt: expect.any(Date),
+        termsVersion: TERMS_VERSION,
       });
+    });
+
+    it('puts APP_URL on the welcome dashboard link', async () => {
+      const { hashPassword } = await import('@/lib/password');
+      const { generateToken } = await import('@/lib/jwt');
+
+      vi.stubEnv('APP_URL', 'https://dev.fieldview.live/');
+      vi.mocked(mockUserReader.findByEmail).mockResolvedValue(null);
+      vi.mocked(hashPassword).mockResolvedValue('hashed-password');
+      vi.mocked(mockAccountWriter.create).mockResolvedValue({
+        id: 'account-1',
+        contactEmail: 'test@example.com',
+        name: 'Test Owner',
+        type: 'individual',
+        status: 'pending_verification',
+        payoutProviderRef: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      } as OwnerAccount);
+      vi.mocked(mockUserWriter.create).mockResolvedValue({
+        id: 'user-1',
+        ownerAccountId: 'account-1',
+        email: 'test@example.com',
+        passwordHash: 'hashed-password',
+        role: 'owner_admin',
+      } as OwnerUser);
+      vi.mocked(generateToken).mockReturnValue('jwt-token');
+
+      await service.register({
+        email: 'test@example.com',
+        password: 'password123',
+        name: 'Test Owner',
+        type: 'individual',
+      });
+
+      await vi.waitFor(() => {
+        expect(sendEmail).toHaveBeenCalled();
+      });
+      expect(sendEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: 'test@example.com',
+          html: expect.stringContaining('https://dev.fieldview.live/owners/dashboard'),
+        })
+      );
+    });
+
+    it('falls back to https://fieldview.live on the welcome link when APP_URL is unset', async () => {
+      const { hashPassword } = await import('@/lib/password');
+      const { generateToken } = await import('@/lib/jwt');
+
+      vi.stubEnv('APP_URL', '');
+      vi.stubEnv('WEB_URL', 'http://localhost:4300');
+      vi.mocked(mockUserReader.findByEmail).mockResolvedValue(null);
+      vi.mocked(hashPassword).mockResolvedValue('hashed-password');
+      vi.mocked(mockAccountWriter.create).mockResolvedValue({
+        id: 'account-1',
+        contactEmail: 'test@example.com',
+        name: 'Test Owner',
+        type: 'individual',
+        status: 'pending_verification',
+        payoutProviderRef: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      } as OwnerAccount);
+      vi.mocked(mockUserWriter.create).mockResolvedValue({
+        id: 'user-1',
+        ownerAccountId: 'account-1',
+        email: 'test@example.com',
+        passwordHash: 'hashed-password',
+        role: 'owner_admin',
+      } as OwnerUser);
+      vi.mocked(generateToken).mockReturnValue('jwt-token');
+
+      await service.register({
+        email: 'test@example.com',
+        password: 'password123',
+        name: 'Test Owner',
+        type: 'individual',
+      });
+
+      await vi.waitFor(() => {
+        expect(sendEmail).toHaveBeenCalled();
+      });
+      expect(sendEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          html: expect.stringContaining('https://fieldview.live/owners/dashboard'),
+        })
+      );
     });
 
     it('throws BadRequestError if email already exists', async () => {

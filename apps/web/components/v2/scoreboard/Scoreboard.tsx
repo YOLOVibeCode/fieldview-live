@@ -45,6 +45,7 @@ export interface ScoreboardProps {
   mode?: 'floating' | 'sidebar' | 'minimal';
   editable?: boolean;
   onScoreUpdate?: (team: 'home' | 'away', newScore: number) => void;
+  onChangeHalf?: () => void;
   error?: string | null;
   saveError?: string | null;
   onClearError?: () => void;
@@ -67,6 +68,7 @@ export function Scoreboard({
   mode = 'floating',
   editable = false,
   onScoreUpdate,
+  onChangeHalf,
   error,
   saveError,
   onClearError,
@@ -150,6 +152,7 @@ export function Scoreboard({
               period={period}
               time={time}
               variant={mode === 'minimal' ? 'compact' : 'default'}
+              onChangeHalf={editable ? onChangeHalf : undefined}
             />
           </div>
         )}

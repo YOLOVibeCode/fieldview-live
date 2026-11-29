@@ -22,7 +22,10 @@ import type { IEmailProvider } from '../lib/email/IEmailProvider';
 import { logger } from '../lib/logger';
 
 const TOKEN_EXPIRY_HOURS = 24;
-const WEB_BASE_URL = process.env.WEB_BASE_URL || process.env.NEXT_PUBLIC_WEB_URL || 'http://localhost:3000';
+
+function publicAppUrl(): string {
+  return (process.env.APP_URL || 'https://fieldview.live').replace(/\/$/, '');
+}
 
 export class EmailVerificationService implements IEmailVerificationService {
   constructor(
@@ -131,7 +134,7 @@ export class EmailVerificationService implements IEmailVerificationService {
       throw new Error(`Viewer ${viewerId} not found`);
     }
 
-    const verifyUrl = `${WEB_BASE_URL}/verify?token=${token}`;
+    const verifyUrl = `${publicAppUrl()}/verify?token=${token}`;
     const viewerName = viewer.firstName || 'there';
 
     const html = this.renderVerificationEmail(viewerName, streamTitle, verifyUrl);
