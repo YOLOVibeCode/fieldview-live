@@ -81,7 +81,8 @@ export class OwnerAuthService implements IOwnerAuthReader, IOwnerAuthWriter {
     expiresAt.setDate(expiresAt.getDate() + 7); // 7 days
 
     // Send welcome email asynchronously (don't block registration)
-    const dashboardUrl = `${process.env.WEB_URL || 'http://localhost:4300'}/owners/dashboard`;
+    const appUrl = (process.env.APP_URL || 'https://fieldview.live').replace(/\/$/, '');
+    const dashboardUrl = `${appUrl}/owners/dashboard`;
     void this.sendWelcomeEmail(data.name, data.email, data.type, dashboardUrl);
 
     return {
