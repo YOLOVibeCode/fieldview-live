@@ -1415,10 +1415,22 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                     paywallMessage: bootstrap?.paywallMessage,
                     allowSavePayment: bootstrap?.allowSavePayment,
                     scoreboardEnabled: bootstrap?.scoreboardEnabled,
-                    homeTeamName: bootstrap?.scoreboardHomeTeam || undefined,
-                    awayTeamName: bootstrap?.scoreboardAwayTeam || undefined,
-                    homeJerseyColor: bootstrap?.scoreboardHomeColor || undefined,
-                    awayJerseyColor: bootstrap?.scoreboardAwayColor || undefined,
+                    homeTeamName:
+                      (bootstrap?.scoreboardEnabled ? scoreboardData.homeTeam.name : null) ||
+                      bootstrap?.scoreboardHomeTeam ||
+                      undefined,
+                    awayTeamName:
+                      (bootstrap?.scoreboardEnabled ? scoreboardData.awayTeam.name : null) ||
+                      bootstrap?.scoreboardAwayTeam ||
+                      undefined,
+                    homeJerseyColor:
+                      (bootstrap?.scoreboardEnabled ? scoreboardData.homeTeam.color : null) ||
+                      bootstrap?.scoreboardHomeColor ||
+                      undefined,
+                    awayJerseyColor:
+                      (bootstrap?.scoreboardEnabled ? scoreboardData.awayTeam.color : null) ||
+                      bootstrap?.scoreboardAwayColor ||
+                      undefined,
                     allowViewerScoreEdit: bootstrap?.allowViewerScoreEdit,
                     allowViewerNameEdit: bootstrap?.allowViewerNameEdit,
                     allowViewerReporting: bootstrap?.allowViewerReporting,

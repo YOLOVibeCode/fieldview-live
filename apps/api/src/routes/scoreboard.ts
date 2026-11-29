@@ -249,7 +249,7 @@ async function validateProducerAccess(req: Request, res: Response, next: NextFun
         const { verifyAdminJwt } = await import('../lib/admin-jwt');
         const decoded = verifyAdminJwt(token);
         
-        if (decoded && decoded.slug === slug && decoded.role === 'admin') {
+        if (decoded && decoded.role === 'admin' && decoded.slug.toLowerCase() === scoped.parentSlug) {
           req.admin = decoded;
           return next(); // Admin always allowed
         }
@@ -645,7 +645,7 @@ router.post('/:slug/scoreboard/viewer-update', async (req: Request, res: Respons
       try {
         const { verifyAdminJwt } = await import('../lib/admin-jwt');
         const decoded = verifyAdminJwt(authHeader.substring(7));
-        if (decoded && decoded.slug === slug && decoded.role === 'admin') {
+        if (decoded && decoded.role === 'admin' && decoded.slug.toLowerCase() === scoped.parentSlug) {
           isAdmin = true;
         }
       } catch {

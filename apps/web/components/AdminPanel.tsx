@@ -273,6 +273,7 @@ export function AdminPanel({ slug, parentSlug, initialSettings, onAuthSuccess }:
       const payload = {
         streamUrl: streamUrl || null,
         chatEnabled,
+        scoreboardEnabled,
         // Sent only with the owner's own login; the server refuses them otherwise.
         ...(canEditPayments ? { paywallEnabled, priceInCents } : {}),
         paywallMessage: paywallMessage || null,
@@ -321,15 +322,14 @@ export function AdminPanel({ slug, parentSlug, initialSettings, onAuthSuccess }:
         streamUrlSaved: data.settings?.streamUrl
       });
 
-      // If scoreboard is enabled, initialize it with custom values
       if (scoreboardEnabled) {
         console.log('[AdminPanel] 📊 Setting up scoreboard', {
           homeTeam: homeTeamName || 'Home',
           awayTeam: awayTeamName || 'Away'
         });
-        
+
         try {
-          await apiRequest<unknown>(`/api/direct/${encodeURIComponent(fullSlug)}/scoreboard/setup`, {
+          await apiRequest<unknown>(`/api/direct/${encodeURIComponent(fullSlug)}/scoreboard`, {
             method: 'POST',
             headers: {
               'Authorization': `Bearer ${adminToken}`,
@@ -339,19 +339,11 @@ export function AdminPanel({ slug, parentSlug, initialSettings, onAuthSuccess }:
               awayTeamName: awayTeamName || 'Away',
               homeJerseyColor: homeJerseyColor || '#003366',
               awayJerseyColor: awayJerseyColor || '#CC0000',
-              homeScore: 0,
-              awayScore: 0,
-              clockMode: 'stopped',
-              clockSeconds: 0,
-              isVisible: true,
-              position: 'top',
-              editMode: homeTeamName || awayTeamName ? 'admin_only' : 'public', // If coach set names, lock it. Otherwise, public!
             }),
           });
-          
+
           console.log('[AdminPanel] ✅ Scoreboard setup successful');
         } catch (scoreboardError) {
-          // Don't fail the whole save, just warn
           console.warn('[AdminPanel] ⚠️ Failed to setup scoreboard:', scoreboardError);
         }
       }
