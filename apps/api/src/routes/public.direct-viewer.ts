@@ -111,10 +111,42 @@ router.post(
           },
         });
 
-        // Send registration confirmation email
-        if (directStreamFull && viewer.wantsReminders) {
-          const streamUrl = `${process.env.WEB_URL || 'http://localhost:4300'}/direct/${slug}`;
-          
+        const existingRegistration = await prisma.directStreamRegistration.findUnique({
+          where: {
+            directStreamId_viewerIdentityId: {
+              directStreamId: directStream.id,
+              viewerIdentityId: viewer.id,
+            },
+          },
+          select: { id: true },
+        });
+
+        let isNewRegistration = false;
+        if (!existingRegistration) {
+          try {
+            await prisma.directStreamRegistration.create({
+              data: {
+                directStreamId: directStream.id,
+                viewerIdentityId: viewer.id,
+                wantsReminders: viewer.wantsReminders,
+              },
+            });
+            isNewRegistration = true;
+          } catch (error) {
+            const code =
+              typeof error === 'object' && error !== null && 'code' in error
+                ? (error as { code: unknown }).code
+                : undefined;
+            if (code !== 'P2002') {
+              throw error;
+            }
+          }
+        }
+
+        if (isNewRegistration && directStreamFull && viewer.wantsReminders) {
+          const appUrl = (process.env.APP_URL || 'https://fieldview.live').replace(/\/$/, '');
+          const streamUrl = `${appUrl}/direct/${slug}`;
+
           try {
             const html = renderRegistrationEmail({
               firstName: viewer.firstName || 'Viewer',
@@ -123,14 +155,14 @@ router.post(
               scheduledStartAt: directStreamFull.scheduledStartAt || undefined,
             });
 
-            // Send email asynchronously (don't block response)
             void sendEmail({
               to: viewer.email,
               subject: `You're registered for ${directStreamFull.title}`,
               html,
+            }).catch((emailError: unknown) => {
+              logger.error({ emailError, viewerId: viewer.id }, 'Failed to send registration email');
             });
           } catch (emailError) {
-            // Log but don't fail the unlock request
             logger.error({ emailError, viewerId: viewer.id }, 'Failed to send registration email');
           }
         }

@@ -63,4 +63,10 @@ describe('rewriteHierarchicalPublicDirectPath', () => {
     rewriteHierarchicalPublicDirectPath(req, {} as Response, (() => undefined) as NextFunction);
     expect(req.url).toBe('/direct/dentondiablos%2Fsoccer-2008-20260325/viewer/unlock');
   });
+
+  it('does not treat /direct/:slug/viewer as an event path', () => {
+    const req = { url: '/direct/stingquinn/viewer/unlock' } as Request;
+    rewriteHierarchicalPublicDirectPath(req, {} as Response, (() => undefined) as NextFunction);
+    expect(req.url).toBe('/direct/stingquinn/viewer/unlock');
+  });
 });
