@@ -6,6 +6,7 @@
  * Note: Uses OwnerUser for authentication (email/password) and OwnerAccount for account info.
  */
 
+import { TERMS_VERSION } from '@fieldview/data-model';
 import type { OwnerAccount, OwnerUser } from '@prisma/client';
 
 import { BadRequestError, UnauthorizedError } from '../lib/errors';
@@ -69,6 +70,8 @@ export class OwnerAuthService implements IOwnerAuthReader, IOwnerAuthWriter {
       email: data.email,
       passwordHash,
       role: data.type === 'association' ? 'association_admin' : 'owner_admin',
+      termsAcceptedAt: new Date(),
+      termsVersion: TERMS_VERSION,
     });
 
     // Generate token

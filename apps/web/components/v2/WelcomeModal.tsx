@@ -129,7 +129,7 @@ export function WelcomeModal({
                 <strong className="text-[var(--fv-color-text-primary)]">
                   Direct payments to you
                 </strong>{' '}
-                — via your Square account
+                — via your Stripe account
               </span>
             </li>
           </ul>
@@ -197,7 +197,7 @@ export function WelcomeModal({
                   Create Your Account
                 </p>
                 <p className="text-sm text-[var(--fv-color-text-secondary)]">
-                  Sign up and connect your Square account to receive payments.
+                  Sign up and connect payouts (Stripe through the Noctusoft Store) to receive payments.
                 </p>
               </div>
             </div>
@@ -229,7 +229,7 @@ export function WelcomeModal({
                 </p>
                 <p className="text-sm text-[var(--fv-color-text-secondary)]">
                   Send the link to your team. Parents pay, you get paid instantly
-                  via Square.
+                  via Stripe.
                 </p>
               </div>
             </div>

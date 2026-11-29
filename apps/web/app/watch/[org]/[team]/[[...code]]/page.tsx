@@ -313,7 +313,7 @@ export default function WatchLinkPage() {
                         Secure Payment Processing
                       </p>
                       <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                        Your payment information is processed securely by Square. We never store your card number, CVV, or other sensitive payment data. All transactions are encrypted and PCI-compliant.
+                        Your payment information is processed securely by Stripe through the Noctusoft Store. We never store your card number, CVV, or other sensitive payment data. All transactions are encrypted and PCI-compliant.
                       </p>
                     </div>
                   </div>
@@ -554,7 +554,7 @@ export default function WatchLinkPage() {
                       {checkoutSubmitting ? 'Processing...' : `Pay ${bootstrap.priceCents ? formatPrice(bootstrap.priceCents, bootstrap.currency || 'USD') : ''}`}
                     </Button>
                     <p className="text-xs sm:text-sm text-center text-muted-foreground px-2 leading-relaxed">
-                      Secure payment powered by Square
+                      Secure payment powered by Stripe
                     </p>
                     <p className="text-xs text-center text-muted-foreground leading-relaxed">
                       Press Enter to submit • Your information will be saved for next time

@@ -20,6 +20,8 @@ export interface CreateOwnerUserData {
   email: string;
   passwordHash: string;
   role: 'owner_admin' | 'association_admin' | 'association_operator';
+  termsAcceptedAt?: Date;
+  termsVersion?: string;
 }
 
 export interface UpdateOwnerAccountData {

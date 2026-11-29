@@ -184,7 +184,7 @@ function DashboardInner() {
             className="rounded-lg bg-green-50 border border-green-200 p-4 text-green-800 text-sm flex items-start justify-between gap-4"
             role="status"
           >
-            <span>Square account connected successfully!</span>
+            <span>Payouts connected successfully!</span>
             <button
               type="button"
               onClick={() => setShowConnectedToast(false)}

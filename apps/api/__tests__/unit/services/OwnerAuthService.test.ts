@@ -1,3 +1,4 @@
+import { TERMS_VERSION } from '@fieldview/data-model';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { OwnerAuthService } from '@/services/OwnerAuthService';
 import { BadRequestError, UnauthorizedError } from '@/lib/errors';
@@ -83,6 +84,8 @@ describe('OwnerAuthService', () => {
         email: 'test@example.com',
         passwordHash: 'hashed-password',
         role: 'owner_admin',
+        termsAcceptedAt: expect.any(Date),
+        termsVersion: TERMS_VERSION,
       });
     });
 

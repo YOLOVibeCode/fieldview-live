@@ -74,6 +74,8 @@ model OwnerUser {
   lastLoginAt         DateTime?
   lastPasswordResetAt DateTime? // Track last password reset
   passwordResetCount  Int       @default(0) // Track total resets for security monitoring
+  termsAcceptedAt     DateTime? // When this login agreed to the Terms and Privacy Policy
+  termsVersion        String? // TERMS_VERSION at the moment of agreement
 
   ownerAccount            OwnerAccount         @relation(fields: [ownerAccountId], references: [id])
   organizationMemberships OrganizationMember[]

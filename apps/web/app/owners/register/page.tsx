@@ -21,6 +21,9 @@ const RegisterSchema = z.object({
   password: z.string().min(8, 'Password must be at least 8 characters'),
   name: z.string().min(1, 'Name is required'),
   type: z.enum(['individual', 'association']).default('individual'),
+  acceptTerms: z.boolean().refine((value) => value === true, {
+    message: 'You must agree to the Terms and Privacy Policy',
+  }),
 });
 
 type RegisterValues = z.infer<typeof RegisterSchema>;
@@ -57,6 +60,7 @@ export default function OwnerRegisterPage() {
       password: '',
       name: '',
       type: 'individual',
+      acceptTerms: false,
     },
   });
 
@@ -248,6 +252,41 @@ export default function OwnerRegisterPage() {
               {form.formState.errors.password && (
                 <span id="password-error" data-testid="error-password" role="alert" className="text-xs sm:text-sm text-destructive">
                   {form.formState.errors.password.message}
+                </span>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-start gap-2">
+                <input
+                  id="accept-terms"
+                  type="checkbox"
+                  className="mt-1 h-4 w-4"
+                  data-testid="checkbox-accept-terms"
+                  aria-describedby={form.formState.errors.acceptTerms ? 'accept-terms-error' : undefined}
+                  {...form.register('acceptTerms')}
+                />
+                <p className="text-sm sm:text-base leading-snug">
+                  <Label htmlFor="accept-terms" className="font-normal">
+                    I agree to the
+                  </Label>{' '}
+                  <a href="/terms" className="text-primary underline" data-testid="link-terms">
+                    Terms of Service
+                  </a>{' '}
+                  and{' '}
+                  <a href="/privacy" className="text-primary underline" data-testid="link-privacy">
+                    Privacy Policy
+                  </a>
+                </p>
+              </div>
+              {form.formState.errors.acceptTerms && (
+                <span
+                  id="accept-terms-error"
+                  data-testid="error-accept-terms"
+                  role="alert"
+                  className="text-xs sm:text-sm text-destructive"
+                >
+                  {form.formState.errors.acceptTerms.message}
                 </span>
               )}
             </div>
