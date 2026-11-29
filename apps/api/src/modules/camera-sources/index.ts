@@ -13,8 +13,8 @@ import { LiveStreamFinder } from './LiveStreamFinder';
 import { LiveStreamPoller } from './LiveStreamPoller';
 import { LiveStreamSyncer } from './LiveStreamSyncer';
 import { PollingSessionManager } from './PollingSessionManager';
-import { DEFAULT_MIN_CONFIDENCE, type ILiveStreamFinder, type ILiveStreamPoller } from './interfaces';
-import { FuseStreamMatcher } from './matching/FuseStreamMatcher';
+import { type ILiveStreamFinder, type ILiveStreamPoller, type ILiveStreamSyncer } from './interfaces';
+import { GameOnNowMatcher } from './matching/GameOnNowMatcher';
 import { PrismaCandidateReader } from './matching/PrismaCandidateReader';
 import { PrismaStreamUpdater } from './matching/PrismaStreamUpdater';
 import { createCameraProviderRegistry } from './registry';
@@ -37,13 +37,15 @@ export const liveStreamFinder: ILiveStreamFinder = new LiveStreamFinder({
 
 export const pollingSessionManager = new PollingSessionManager();
 
+export function createLiveStreamSyncer(): ILiveStreamSyncer {
+  return new LiveStreamSyncer({
+    finder: liveStreamFinder,
+    candidateReader: new PrismaCandidateReader(prisma),
+    matcher: new GameOnNowMatcher(),
+    updater: new PrismaStreamUpdater(prisma),
+  });
+}
+
 export function createLiveStreamPoller(): ILiveStreamPoller {
-  return new LiveStreamPoller(
-    new LiveStreamSyncer({
-      finder: liveStreamFinder,
-      candidateReader: new PrismaCandidateReader(prisma),
-      matcher: new FuseStreamMatcher({ minConfidence: DEFAULT_MIN_CONFIDENCE }),
-      updater: new PrismaStreamUpdater(prisma),
-    })
-  );
+  return new LiveStreamPoller(createLiveStreamSyncer());
 }

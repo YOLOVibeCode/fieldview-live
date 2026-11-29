@@ -3,7 +3,7 @@
  *
  * Asks the API what is live right now on the owner's streaming providers (Veo, …).
  * One live stream is taken automatically; several are offered as a list.
- * It only fills the stream URL — saving stays with the admin panel's Save button.
+ * Picking a stream saves it on the page at once (and pins it).
  */
 
 'use client';
@@ -35,7 +35,7 @@ interface LiveStreamSearchResponse {
 }
 
 type SearchResult =
-  | { kind: 'picked'; stream: FoundLiveStream }
+  | { kind: 'picked'; stream: FoundLiveStream; saved: boolean }
   | { kind: 'choose'; streams: FoundLiveStream[] }
   | { kind: 'empty'; message: string }
   | { kind: 'error'; message: string };
@@ -45,6 +45,8 @@ interface FindLiveStreamButtonProps {
   slug: string;
   adminToken: string;
   onPick: (streamUrl: string) => void;
+  /** Save the URL on pick (default). Off only in tests that fill the form. */
+  saveOnPick?: boolean;
 }
 
 function names(sources: SourceReport[]): string {
@@ -79,13 +81,30 @@ function startedLabel(stream: FoundLiveStream): string {
   return `started ${started.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
 }
 
-export function FindLiveStreamButton({ slug, adminToken, onPick }: FindLiveStreamButtonProps) {
+export function FindLiveStreamButton({
+  slug,
+  adminToken,
+  onPick,
+  saveOnPick = true,
+}: FindLiveStreamButtonProps) {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<SearchResult | null>(null);
 
-  const pick = (stream: FoundLiveStream) => {
-    onPick(stream.streamUrl);
-    setResult({ kind: 'picked', stream });
+  const pick = async (stream: FoundLiveStream) => {
+    try {
+      if (saveOnPick) {
+        await apiRequest(`/api/direct/${encodeURIComponent(slug.toLowerCase())}/settings`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify({ streamUrl: stream.streamUrl }),
+        });
+      }
+      onPick(stream.streamUrl);
+      setResult({ kind: 'picked', stream, saved: saveOnPick });
+    } catch (err) {
+      const message = err instanceof ApiError ? err.message : 'Could not save this stream. Try again.';
+      setResult({ kind: 'error', message });
+    }
   };
 
   const search = async () => {
@@ -97,7 +116,7 @@ export function FindLiveStreamButton({ slug, adminToken, onPick }: FindLiveStrea
         { headers: { Authorization: `Bearer ${adminToken}` } }
       );
       if (data.streams.length === 1) {
-        pick(data.streams[0]);
+        await pick(data.streams[0]);
       } else if (data.streams.length > 1) {
         setResult({ kind: 'choose', streams: data.streams });
       } else {
@@ -128,7 +147,9 @@ export function FindLiveStreamButton({ slug, adminToken, onPick }: FindLiveStrea
 
       {result?.kind === 'picked' && (
         <p className="text-xs text-muted-foreground" role="status" data-testid="live-stream-picked">
-          Found “{titleOf(result.stream)}” on {result.stream.providerName}. Press Save to use it.
+          {result.saved
+            ? `Using “${titleOf(result.stream)}” on ${result.stream.providerName}.`
+            : `Found “${titleOf(result.stream)}” on ${result.stream.providerName}. Press Save to use it.`}
         </p>
       )}
 
@@ -145,7 +166,7 @@ export function FindLiveStreamButton({ slug, adminToken, onPick }: FindLiveStrea
                   variant="secondary"
                   size="sm"
                   className="w-full justify-between"
-                  onClick={() => pick(stream)}
+                  onClick={() => void pick(stream)}
                   data-testid={`btn-use-live-stream-${stream.streamUrl}`}
                 >
                   <span className="truncate">{titleOf(stream)}</span>

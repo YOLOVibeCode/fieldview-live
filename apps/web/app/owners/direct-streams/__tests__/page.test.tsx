@@ -20,6 +20,8 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/api-client', () => ({
   apiClient: {
     ownerPaymentsStatus: vi.fn(),
+    ownerTeamGames: vi.fn(),
+    createOwnerTeamGame: vi.fn(),
   },
 }));
 
@@ -78,6 +80,7 @@ describe('OwnerDirectStreamsPage links', () => {
     localStorage.setItem('owner_token_expires', new Date(Date.now() + 3_600_000).toISOString());
     global.fetch = mockFetch as unknown as typeof fetch;
     getPaymentsStatus.mockRejectedValue(new Error('no payments state in this test'));
+    vi.mocked(apiClient.ownerTeamGames).mockResolvedValue({ games: [] });
     writeText.mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     document.addEventListener('click', blockNavigation, { capture: true });
@@ -141,5 +144,17 @@ describe('OwnerDirectStreamsPage links', () => {
 
     expect(screen.getByTestId('link-direct-old-game')).toBeInTheDocument();
     expect(screen.queryByTestId('btn-copy-link-old-game')).not.toBeInTheDocument();
+  });
+
+  it('suggests the team page link from the team name', async () => {
+    listAnswer([]);
+    await renderPage();
+
+    fireEvent.click(screen.getByTestId('btn-toggle-create-team-page'));
+    fireEvent.change(screen.getByTestId('input-team-name'), {
+      target: { value: 'Sting WTX Quinn 2009' },
+    });
+
+    expect(screen.getByTestId('input-team-slug')).toHaveValue('sting-wtx-quinn-2009');
   });
 });

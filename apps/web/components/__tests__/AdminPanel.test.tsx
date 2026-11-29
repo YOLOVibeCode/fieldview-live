@@ -132,7 +132,8 @@ describe('AdminPanel', () => {
               ],
               sources: [{ provider: 'veo', displayName: 'Veo', status: 'ok' }],
             }),
-        });
+        })
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ success: true }) });
       render(<AdminPanel {...defaultProps} />);
       fireEvent.change(screen.getByTestId('admin-password-input'), { target: { value: 'correct' } });
       fireEvent.submit(screen.getByTestId('admin-unlock-form'));
@@ -145,8 +146,7 @@ describe('AdminPanel', () => {
       await waitFor(() => {
         expect(screen.getByTestId('stream-url-input')).toHaveValue('https://stream.mux.com/LIVE1.m3u8');
       });
-      // Finding a stream only fills the field; nothing is saved until the admin presses Save.
-      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(fetch).toHaveBeenCalledTimes(3);
     });
 
     it('should show chat enabled and paywall toggles when unlocked', async () => {
@@ -228,6 +228,78 @@ describe('AdminPanel', () => {
         expect(body).not.toHaveProperty('paywallEnabled');
         expect(body).not.toHaveProperty('priceInCents');
         expect(body).toHaveProperty('chatEnabled');
+      });
+    });
+  });
+
+  describe('scoreboard settings', () => {
+    async function unlockPanel(): Promise<void> {
+      const fetchMock = fetch as ReturnType<typeof vi.fn>;
+      fetchMock
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve({ token: 'jwt-token-123' }),
+        })
+        .mockResolvedValue({ ok: true, json: () => Promise.resolve({ success: true }) });
+      render(
+        <AdminPanel
+          {...defaultProps}
+          initialSettings={{
+            scoreboardEnabled: true,
+            homeTeamName: 'Sting',
+            awayTeamName: 'Storm',
+            homeJerseyColor: '#1D4ED8',
+            awayJerseyColor: '#FFFFFF',
+          }}
+        />
+      );
+      fireEvent.change(screen.getByTestId('admin-password-input'), { target: { value: 'correct' } });
+      fireEvent.submit(screen.getByTestId('admin-unlock-form'));
+      await waitFor(() => {
+        expect(screen.getByTestId('save-settings-button')).toBeInTheDocument();
+      });
+    }
+
+    it('prefills Enable Scoreboard and team names from the live board', async () => {
+      await unlockPanel();
+      expect(screen.getByTestId('scoreboard-enabled-checkbox')).toBeChecked();
+      expect(screen.getByTestId('home-team-name-input')).toHaveValue('Sting');
+      expect(screen.getByTestId('away-team-name-input')).toHaveValue('Storm');
+    });
+
+    it('sends scoreboardEnabled on settings save and posts names to /scoreboard not /setup', async () => {
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: { ...window.location, reload: vi.fn() },
+      });
+      await unlockPanel();
+      fireEvent.click(screen.getByTestId('save-settings-button'));
+
+      await waitFor(() => {
+        const fetchMock = fetch as ReturnType<typeof vi.fn>;
+        const settingsCall = fetchMock.mock.calls.find(([url]) => String(url).includes('/settings'));
+        expect(settingsCall).toBeDefined();
+        const settingsBody = JSON.parse(
+          String((settingsCall?.[1] as RequestInit | undefined)?.body)
+        ) as Record<string, unknown>;
+        expect(settingsBody.scoreboardEnabled).toBe(true);
+
+        const boardCall = fetchMock.mock.calls.find(
+          ([url]) =>
+            String(url).includes('/scoreboard') && !String(url).includes('/setup')
+        );
+        expect(boardCall).toBeDefined();
+        expect(String(boardCall?.[0])).not.toContain('/setup');
+        const boardBody = JSON.parse(
+          String((boardCall?.[1] as RequestInit | undefined)?.body)
+        ) as Record<string, unknown>;
+        expect(boardBody).toMatchObject({
+          homeTeamName: 'Sting',
+          awayTeamName: 'Storm',
+          homeJerseyColor: '#1D4ED8',
+          awayJerseyColor: '#FFFFFF',
+        });
+        expect(boardBody).not.toHaveProperty('editMode');
       });
     });
   });

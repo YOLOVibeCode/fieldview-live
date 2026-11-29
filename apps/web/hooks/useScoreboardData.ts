@@ -27,7 +27,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import type { TeamData } from '@/components/v2/scoreboard/Scoreboard';
 import { scoreboardApi } from '@/lib/api/scoreboard';
 import { ApiError } from '@/lib/api-client';
-import { resolveClockSeconds, formatClock } from '@fieldview/data-model';
+import { PeriodLabeler, resolveClockSeconds, formatClock, sportRegistry } from '@fieldview/data-model';
 import type { ScoreboardData as ApiScoreboardData } from '@/lib/api/scoreboard/types';
 
 interface UseScoreboardDataOptions {
@@ -52,6 +52,7 @@ interface ScoreboardData {
 interface UseScoreboardDataReturn extends ScoreboardData {
   updateScore: (team: 'home' | 'away', newScore: number) => Promise<void>;
   setClock: (clockSeconds: number) => Promise<void>;
+  setPeriod: (period: number) => Promise<void>;
   refresh: () => Promise<void>;
   saveError: string | null;
 }
@@ -108,7 +109,7 @@ export function useScoreboardData({
     color: '#EF4444',
   });
 
-  const [period, setPeriod] = useState<string | undefined>(undefined);
+  const [period, setPeriodState] = useState<string | undefined>(undefined);
   const [time, setTime] = useState<string | undefined>(undefined);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -139,7 +140,7 @@ export function useScoreboardData({
         data,
         setHomeTeam,
         setAwayTeam,
-        setPeriod,
+        setPeriodState,
         setTime,
         setSportId,
         setClockMode,
@@ -213,7 +214,7 @@ export function useScoreboardData({
         data,
         setHomeTeam,
         setAwayTeam,
-        setPeriod,
+        setPeriodState,
         setTime,
         setSportId,
         setClockMode,
@@ -233,6 +234,27 @@ export function useScoreboardData({
     }
   }, [slug]);
 
+  const setPeriod = useCallback(async (period: number) => {
+    if (!slug) {
+      throw new Error('No slug available');
+    }
+    try {
+      const data = await scoreboardApi.setPeriod(slug, period);
+      setSaveError(null);
+      const label = data.period
+        ?? (sportId ? new PeriodLabeler(sportRegistry).formatPeriod(sportId, period) : undefined);
+      if (label) setPeriodState(label);
+    } catch (err) {
+      const errorMessage = err instanceof ApiError
+        ? err.message
+        : err instanceof Error
+          ? err.message
+          : 'Half update failed';
+      setSaveError(errorMessage);
+      throw err;
+    }
+  }, [slug, sportId]);
+
   /**
    * SSE subscription for real-time scoreboard push
    * Now uses scoreboardApi.streamUpdates() with disconnect/reconnect callbacks
@@ -247,7 +269,7 @@ export function useScoreboardData({
           data,
           setHomeTeam,
           setAwayTeam,
-          setPeriod,
+          setPeriodState,
           setTime,
           setSportId,
           setClockMode,
@@ -325,6 +347,7 @@ export function useScoreboardData({
     saveError,
     updateScore,
     setClock,
+    setPeriod,
     refresh: fetchScoreboard,
   };
 }

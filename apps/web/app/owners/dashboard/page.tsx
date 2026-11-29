@@ -208,12 +208,29 @@ function DashboardInner() {
                   </svg>
                 </div>
                 <div>
-                  <CardTitle className="text-base sm:text-lg">Direct Streams</CardTitle>
-                  <CardDescription className="text-xs sm:text-sm">Your game pages, and the link to share for each</CardDescription>
+                  <CardTitle className="text-base sm:text-lg">Team pages</CardTitle>
+                  <CardDescription className="text-xs sm:text-sm">One page for the team. Add a game, then hand out that game's link.</CardDescription>
                 </div>
               </div>
             </CardHeader>
             <CardContent className="pt-0 space-y-3">
+              <ol className="list-decimal list-inside text-sm space-y-1" data-testid="list-getting-started">
+                <li>
+                  <a href="/owners/direct-streams" className="text-primary font-medium hover:underline" data-testid="link-start-team-page">
+                    Make your team page
+                  </a>
+                </li>
+                <li>
+                  <a href="/owners/camera-sources" className="text-primary font-medium hover:underline" data-testid="link-start-veo">
+                    Connect Veo
+                  </a>
+                </li>
+                <li>
+                  <a href="/owners/direct-streams" className="text-primary font-medium hover:underline" data-testid="link-start-first-game">
+                    Add your first game
+                  </a>
+                </li>
+              </ol>
               {directStreamsLoading && (
                 <p
                   className="text-xs sm:text-sm text-muted-foreground"
@@ -229,7 +246,7 @@ function DashboardInner() {
                   data-testid="error-direct-streams"
                   role="status"
                 >
-                  Your links could not be loaded. Open Direct Streams to see them.
+                  Your links could not be loaded. Open Team pages to see them.
                 </p>
               )}
               {noDirectStreams && (
@@ -257,7 +274,7 @@ function DashboardInner() {
               )}
               {moreDirectStreams > 0 && (
                 <p className="text-xs text-muted-foreground" data-testid="text-more-direct-streams">
-                  {moreDirectStreams} more on the Direct Streams page
+                  {moreDirectStreams} more on the Team pages screen
                 </p>
               )}
               <div>
@@ -266,96 +283,12 @@ function DashboardInner() {
                   className="inline-flex items-center gap-1 text-sm sm:text-base text-primary font-medium hover:underline"
                   data-testid="link-direct-streams"
                 >
-                  {noDirectStreams ? 'Create a game page' : 'Manage direct streams'}
+                  {noDirectStreams ? 'Create a team page' : 'Manage team pages'}
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                   </svg>
                 </a>
               </div>
-            </CardContent>
-          </Card>
-
-          <Card className="card-interactive" data-testid="card-games">
-            <CardHeader className="pb-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-                  <svg className="w-5 h-5 sm:w-6 sm:h-6 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                  </svg>
-                </div>
-                <div>
-                  <CardTitle className="text-base sm:text-lg">Games</CardTitle>
-                  <CardDescription className="text-xs sm:text-sm">Manage your live streams</CardDescription>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <a
-                href="/owners/games"
-                className="inline-flex items-center gap-1 text-sm sm:text-base text-primary font-medium hover:underline"
-                data-testid="link-create-game"
-              >
-                Manage games
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                </svg>
-              </a>
-            </CardContent>
-          </Card>
-
-          <Card className="card-interactive" data-testid="card-watch-links">
-            <CardHeader className="pb-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-                  <svg className="w-5 h-5 sm:w-6 sm:h-6 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
-                  </svg>
-                </div>
-                <div>
-                  <CardTitle className="text-base sm:text-lg">Watch Links</CardTitle>
-                  <CardDescription className="text-xs sm:text-sm">Stable URLs for your streams</CardDescription>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <a
-                href="/owners/watch-links"
-                className="inline-flex items-center gap-1 text-sm sm:text-base text-primary font-medium hover:underline"
-                data-testid="link-create-watch-link"
-              >
-                Manage watch links
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                </svg>
-              </a>
-            </CardContent>
-          </Card>
-
-          <Card className="card-interactive" data-testid="card-coach">
-            <CardHeader className="pb-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-                  <svg className="w-5 h-5 sm:w-6 sm:h-6 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                  </svg>
-                </div>
-                <div>
-                  <CardTitle className="text-base sm:text-lg">Coach Dashboard</CardTitle>
-                  <CardDescription className="text-xs sm:text-sm">Manage events and teams</CardDescription>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <a
-                href="/owners/coach"
-                className="inline-flex items-center gap-1 text-sm sm:text-base text-primary font-medium hover:underline"
-                data-testid="link-coach-dashboard"
-              >
-                Open dashboard
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                </svg>
-              </a>
             </CardContent>
           </Card>
 

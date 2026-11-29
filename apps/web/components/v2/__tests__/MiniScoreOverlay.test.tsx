@@ -70,6 +70,33 @@ describe('MiniScoreOverlay', () => {
       expect(onEditClock).toHaveBeenCalledTimes(1);
     });
 
+    it('tapping the half opens the half picker when editing is allowed', () => {
+      const onEditPeriod = vi.fn();
+      render(
+        <MiniScoreOverlay
+          homeTeam={homeTeam}
+          awayTeam={awayTeam}
+          period="1st Half"
+          time="00:00"
+          onEditPeriod={onEditPeriod}
+        />
+      );
+      fireEvent.click(screen.getByTestId('btn-change-half'));
+      expect(onEditPeriod).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not offer a half button when editing is off', () => {
+      render(
+        <MiniScoreOverlay
+          homeTeam={homeTeam}
+          awayTeam={awayTeam}
+          period="1st Half"
+          time="00:00"
+        />
+      );
+      expect(screen.queryByTestId('btn-change-half')).not.toBeInTheDocument();
+    });
+
     it('tapping a score number commits that score when editing is allowed', async () => {
       const onCommitScore = vi.fn();
       render(

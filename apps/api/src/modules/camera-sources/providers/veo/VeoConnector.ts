@@ -2,8 +2,8 @@
  * VeoConnector — Veo's ICameraConnector.
  *
  * Signs in with the owner's email + password (or accepts an already-issued session
- * cookie), verifies the session, and returns what to store. The password is used
- * once and never stored.
+ * cookie), verifies the session, and returns what to store. The password is sealed
+ * with the session so we can sign in again when Veo ends the session.
  */
 
 import { z } from 'zod';
@@ -54,6 +54,9 @@ export class VeoConnector implements ICameraConnector {
       parsed.data.sessionCookie ?? (await this.sessionSeeder.seed({ email, password: password as string }));
     await this.verifySession(sessionCookie);
 
-    return { config: { email, clubUrl }, secrets: { sessionCookie } };
+    return {
+      config: { email, clubUrl },
+      secrets: password ? { sessionCookie, password } : { sessionCookie },
+    };
   }
 }

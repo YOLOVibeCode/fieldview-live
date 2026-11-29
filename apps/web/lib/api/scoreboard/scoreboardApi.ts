@@ -185,6 +185,22 @@ class ScoreboardApiClient implements IScoreboardReader, IScoreboardWriter {
     }
   }
 
+  async setPeriod(slug: string, period: number): Promise<ScoreboardData> {
+    try {
+      const data = await apiRequest<ApiScoreboardResponse>(
+        this.scoreboardPath(slug),
+        {
+          method: 'POST',
+          body: JSON.stringify({ period }),
+          retries: 1,
+        } as any
+      );
+      return this.toScoreboardData(data);
+    } catch (error) {
+      throw this.enhanceError(error);
+    }
+  }
+
   async setClock(slug: string, clockSeconds: number): Promise<ScoreboardData> {
     try {
       const data = await apiRequest<ApiScoreboardResponse>(
