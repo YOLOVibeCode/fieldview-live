@@ -24,6 +24,8 @@ export interface MiniScoreOverlayProps {
   crowdsource?: OverlayCrowdsourceProps;
   /** Tap the clock to set the linesman time. */
   onEditClock?: () => void;
+  /** Tap the period to change the half. */
+  onEditPeriod?: () => void;
   /** Commit a score when viewer editing is allowed. */
   onCommitScore?: (team: 'home' | 'away', score: number) => void | Promise<void>;
   className?: string;
@@ -43,6 +45,7 @@ export function MiniScoreOverlay({
   sportId,
   crowdsource,
   onEditClock,
+  onEditPeriod,
   onCommitScore,
   className,
   'data-testid': dataTestId = 'mini-score-overlay',
@@ -105,6 +108,7 @@ export function MiniScoreOverlay({
           time={time}
           crowdsource={reporting ? crowdsource : undefined}
           onEditClock={onEditClock}
+          onEditPeriod={onEditPeriod}
           onCommitScore={onCommitScore}
           variant="overlay"
           className="flex-1"
