@@ -52,4 +52,11 @@ describe('HomePage', () => {
     expect(screen.getByTestId('link-owner-login')).toHaveAttribute('href', '/owners/login');
     expect(screen.getByTestId('link-owner-register')).toHaveAttribute('href', '/owners/register');
   });
+
+  it('names Stripe, not Square, as the payment processor', () => {
+    render(<HomePage />);
+
+    expect(screen.getByTestId('text-project-nature-security')).toHaveTextContent(/Stripe/);
+    expect(screen.getByTestId('text-project-nature-security')).not.toHaveTextContent(/Square/);
+  });
 });

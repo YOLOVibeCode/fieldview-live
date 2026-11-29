@@ -136,4 +136,11 @@ describe('ViewerAuthModal', () => {
       expect(screen.getByLabelText(/email address/i)).toBeInTheDocument();
     });
   });
+
+  it('links to Terms and Privacy', () => {
+    render(<ViewerAuthModal {...defaultProps} />);
+    const links = screen.getByTestId('legal-links-viewer');
+    expect(links.querySelector('[data-testid="link-terms"]')).toHaveAttribute('href', '/terms');
+    expect(links.querySelector('[data-testid="link-privacy"]')).toHaveAttribute('href', '/privacy');
+  });
 });

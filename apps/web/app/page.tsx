@@ -26,8 +26,8 @@ export default function HomePage() {
               <strong className="text-foreground">pay-per-view</strong> paywall for fundraising and monetization.
             </p>
             <p data-testid="text-project-nature-security">
-              Payments are processed securely by Square; FieldView.Live does <strong className="text-foreground">not</strong>{' '}
-              store card numbers or CVVs.
+              Payments are processed securely by Stripe through the Noctusoft Store; FieldView.Live does{' '}
+              <strong className="text-foreground">not</strong> store card numbers or CVVs.
             </p>
           </div>
 

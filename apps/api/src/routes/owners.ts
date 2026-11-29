@@ -49,6 +49,7 @@ const RegisterRequestSchema = z.object({
   password: z.string().min(8),
   name: z.string().min(1),
   type: z.enum(['individual', 'association']),
+  acceptTerms: z.literal(true),
   fingerprintHash: z.string().optional(), // For abuse detection
   useOneTimePass: z.boolean().optional(), // Accept one-time pass
 });
@@ -112,7 +113,8 @@ router.post(
         const authService = getAuthService();
         const abuseService = getAbuseDetectionService();
         
-        const { fingerprintHash, useOneTimePass, ...registrationData } = req.body as z.infer<typeof RegisterRequestSchema>;
+        const { fingerprintHash, useOneTimePass, acceptTerms: _accepted, ...registrationData } =
+          req.body as z.infer<typeof RegisterRequestSchema>;
 
         // Get client IP
         const ipAddress = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() 

@@ -5,9 +5,8 @@
  *
  * Two steps, no page navigation:
  *  1. Collect viewer email + name (required for receipt / viewer identity).
- *  2. Inline one-tap checkout — Apple Pay / Google Pay / card via the Square Web
- *     Payments SDK (<SquareWalletPayment>). On success the stream unlocks in place
- *     (the parent's onSuccess marks paid + fetches the entitled stream URL).
+ *  2. Redirect to Stripe checkout on the Noctusoft Store. On return the stream
+ *     unlocks in place (the parent's onSuccess marks paid + fetches the entitled URL).
  *
  * Replaces the previous mock card form + redirect to /checkout/{id} (a route that
  * does not exist) with a working, frictionless inline charge.
@@ -21,6 +20,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { CreditCard, Lock } from 'lucide-react';
 import { apiClient, apiRequest } from '@/lib/api-client';
 import { getUserFriendlyMessage } from '@/lib/error-messages';
+import { LegalLinks } from '@/components/LegalLinks';
 import { ErrorBanner } from '@/components/v2/ErrorBanner';
 
 interface PaywallModalProps {
@@ -272,6 +272,7 @@ export function PaywallModal({
                   {creatingPurchase ? 'Preparing checkout…' : 'Continue to Payment'}
                 </Button>
               )}
+              <LegalLinks prefix="By continuing you agree to our" testId="legal-links-paywall" />
             </form>
           )}
 
