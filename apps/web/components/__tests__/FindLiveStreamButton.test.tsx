@@ -2,7 +2,7 @@
  * FindLiveStreamButton Component Tests
  *
  * Asks the API what is live on the owner's streaming providers and hands the
- * chosen stream URL back to the admin panel. One result is taken automatically.
+ * chosen stream URL and saves it on the page. One result is taken automatically.
  */
 
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -33,6 +33,7 @@ describe('FindLiveStreamButton', () => {
 
   it('takes the stream automatically when exactly one is live', async () => {
     respond({ streams: [stream('Diablos vs Storm', 'LIVE1')], sources: [VEO_OK] });
+    respond({ success: true });
     const { onPick } = renderButton();
 
     fireEvent.click(screen.getByTestId('btn-find-live-stream'));
@@ -40,7 +41,8 @@ describe('FindLiveStreamButton', () => {
     await waitFor(() => expect(onPick).toHaveBeenCalledWith('https://stream.mux.com/LIVE1.m3u8'));
     expect(screen.getByTestId('live-stream-picked')).toHaveTextContent('Diablos vs Storm');
     expect(screen.getByTestId('live-stream-picked')).toHaveTextContent('Veo');
-    expect(screen.getByTestId('live-stream-picked')).toHaveTextContent(/save/i);
+    expect(screen.getByTestId('live-stream-picked')).toHaveTextContent(/Using/);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it('calls the search endpoint for this page with the admin token', async () => {
@@ -67,9 +69,10 @@ describe('FindLiveStreamButton', () => {
     await waitFor(() => expect(screen.getByTestId('list-live-streams')).toBeInTheDocument());
     expect(onPick).not.toHaveBeenCalled();
 
+    respond({ success: true });
     fireEvent.click(screen.getByRole('button', { name: /Rovers vs United/ }));
 
-    expect(onPick).toHaveBeenCalledWith('https://stream.mux.com/LIVE2.m3u8');
+    await waitFor(() => expect(onPick).toHaveBeenCalledWith('https://stream.mux.com/LIVE2.m3u8'));
     expect(screen.getByTestId('live-stream-picked')).toHaveTextContent('Rovers vs United');
     expect(screen.queryByTestId('list-live-streams')).not.toBeInTheDocument();
   });

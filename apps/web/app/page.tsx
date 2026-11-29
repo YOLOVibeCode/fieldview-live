@@ -26,8 +26,8 @@ export default function HomePage() {
               <strong className="text-foreground">pay-per-view</strong> paywall for fundraising and monetization.
             </p>
             <p data-testid="text-project-nature-security">
-              Payments are processed securely by Square; FieldView.Live does <strong className="text-foreground">not</strong>{' '}
-              store card numbers or CVVs.
+              Payments are processed securely by Stripe through the Noctusoft Store; FieldView.Live does{' '}
+              <strong className="text-foreground">not</strong> store card numbers or CVVs.
             </p>
           </div>
 
@@ -46,13 +46,6 @@ export default function HomePage() {
               data-testid="link-owner-register"
             >
               Get Started
-            </Link>
-            <Link
-              href="/watch/STORMFC/2010"
-              className="inline-flex items-center justify-center rounded-lg bg-background/70 px-6 py-3 sm:px-8 sm:py-4 text-base sm:text-lg font-semibold text-foreground shadow hover:bg-background/90 transition-all duration-200 active:scale-[0.98]"
-              data-testid="link-demo-watch-stormfc-2010"
-            >
-              View Demo Stream
             </Link>
           </div>
 
@@ -125,13 +118,6 @@ export default function HomePage() {
           {/* Quick Links */}
           <div className="pt-6 sm:pt-8 text-sm text-muted-foreground">
             <div className="flex flex-col sm:flex-row gap-3 justify-center">
-              <Link
-                href="/direct/StormFC"
-                className="underline underline-offset-4 hover:text-foreground transition-colors"
-                data-testid="link-direct-stormfc"
-              >
-                Direct Stream Link (POC)
-              </Link>
               <Link
                 href="/direct/tchs"
                 className="underline underline-offset-4 hover:text-foreground transition-colors"

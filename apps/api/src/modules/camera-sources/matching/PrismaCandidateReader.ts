@@ -1,19 +1,25 @@
 /**
- * Load DirectStreamEvent candidates for an owner account (for fuzzy matching).
+ * Games on now for the camera attach job. Pinned pages stay until a person changes them.
  */
 
 import type { PrismaClient } from '@prisma/client';
 
 import type { ICandidateReader, MatchCandidate } from '../interfaces';
+import { attachWindow } from './attachWindows';
 
 export class PrismaCandidateReader implements ICandidateReader {
-  constructor(private prisma: PrismaClient) {}
+  constructor(
+    private prisma: PrismaClient,
+    private clock: () => Date = () => new Date()
+  ) {}
 
   async getCandidates(ownerAccountId: string): Promise<MatchCandidate[]> {
     const events = await this.prisma.directStreamEvent.findMany({
       where: {
         directStream: { ownerAccountId },
         status: 'active',
+        streamUrlPinnedAt: null,
+        scheduledStartAt: attachWindow(this.clock()),
       },
       include: {
         directStream: { select: { slug: true } },

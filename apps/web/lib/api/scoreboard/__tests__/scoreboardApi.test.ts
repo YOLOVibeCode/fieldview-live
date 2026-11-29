@@ -299,6 +299,36 @@ describe('ScoreboardApiClient', () => {
     });
   });
 
+  describe('setPeriod()', () => {
+    it('posts the half number and does not send a clock change', async () => {
+      mockApiRequest.mockResolvedValue({
+        id: '123',
+        homeTeamName: 'FC Storm',
+        awayTeamName: 'Sting WTX Quinn 2009',
+        homeScore: 2,
+        awayScore: 0,
+        homeJerseyColor: '#FFFFFF',
+        awayJerseyColor: '#1D4ED8',
+        period: 2,
+        periodLabel: '2nd Half',
+        clockMode: 'running',
+        clockSeconds: 0,
+        clockStartedAt: '2026-11-22T17:40:32.378Z',
+      });
+
+      const result = await scoreboardApi.setPeriod('stingquinn/soccer-202611221100-kernow-storm', 2);
+
+      expect(mockApiRequest).toHaveBeenCalledWith(
+        '/api/direct/stingquinn%2Fsoccer-202611221100-kernow-storm/scoreboard',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ period: 2 }),
+        })
+      );
+      expect(result.period).toBe('2nd Half');
+    });
+  });
+
   describe('updateTeamName()', () => {
     it('should update team name via apiRequest', async () => {
       const mockResponse = {

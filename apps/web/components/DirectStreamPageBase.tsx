@@ -53,7 +53,7 @@ import { AdminBroadcast } from '@/components/v2/chat/AdminBroadcast';
 import { GameEventToast } from '@/components/v2/chat/GameEventToast';
 import { ScoreAlertsOptIn } from '@/components/v2/chat/ScoreAlertsOptIn';
 import { confirmGameEvent, reportGameEvent, resolveGameEvent } from '@/lib/api/gameEvents';
-import { ClockEditSheet, EdgeScoreTab, MiniScoreOverlay, Scoreboard, ScoreboardChangeList, toOverlayPendingEvent } from '@/components/v2/scoreboard';
+import { ClockEditSheet, EdgeScoreTab, HalfEditSheet, MiniScoreOverlay, Scoreboard, ScoreboardChangeList, toOverlayPendingEvent } from '@/components/v2/scoreboard';
 import type { OverlayCrowdsourceProps } from '@/components/v2/scoreboard';
 import { pickPendingOverlayEvent } from '@/lib/chat/pickPendingOverlayEvent';
 import { useScoreboardData } from '@/hooks/useScoreboardData';
@@ -77,6 +77,8 @@ import { PlayByPlayFeed } from '@/components/v2/plays/PlayByPlayFeed';
 import { WelcomeMessageBanner, isWelcomeDismissed } from '@/components/v2/WelcomeMessageBanner';
 import { NotifyMeForm } from '@/components/v2/NotifyMeForm';
 import { ViewerIdentityBar } from '@/components/v2/ViewerIdentityBar';
+import { CoachLiveStreamOffer } from '@/components/CoachLiveStreamOffer';
+import { useOwnerAdminUnlock } from '@/hooks/useOwnerAdminUnlock';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4301';
 
@@ -252,6 +254,9 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
   const [welcomeBannerDismissed, setWelcomeBannerDismissed] = useState(false);
   const [showNotifyMe, setShowNotifyMe] = useState(false);
   const isPortrait = isMobile && orientation === 'portrait';
+  const unlockSlug =
+    (bootstrap?.parentSlug || bootstrap?.slug?.split('/')[0] || '').toLowerCase() || null;
+  const { adminToken: ownerAdminToken, viewerInfo: ownerViewerInfo } = useOwnerAdminUnlock(unlockSlug);
 
   const handlePlayerStatus = useCallback(
     (next: 'loading' | 'playing' | 'offline' | 'incoming' | 'error') => {
@@ -468,6 +473,17 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
     gameId: effectiveGameId,
     slug: bootstrap?.slug // Use bootstrap.slug, not config.slug
   });
+
+  useEffect(() => {
+    if (!ownerAdminToken) return;
+    setAdminJwt(ownerAdminToken);
+    setIsAdmin(true);
+    if (ownerViewerInfo) {
+      viewer.setExternalIdentity(ownerViewerInfo);
+    }
+    // viewer identity is stable for this page load; do not re-run on its identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownerAdminToken, ownerViewerInfo]);
 
   // Global viewer authentication for cross-stream support
   const globalAuth = useGlobalViewerAuth();
@@ -836,6 +852,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
     team?: 'home' | 'away';
   } | null>(null);
   const [clockSheetOpen, setClockSheetOpen] = useState(false);
+  const [halfSheetOpen, setHalfSheetOpen] = useState(false);
 
   const overlayCrowdsource = useMemo((): OverlayCrowdsourceProps | undefined => {
     if (!reporting) return undefined;
@@ -1041,6 +1058,13 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                     </div>
                     <h2 className="text-lg font-bold mb-1">Stream Offline</h2>
                     <p className="text-gray-400 text-xs">No stream configured</p>
+                    {ownerAdminToken && bootstrap?.slug && (
+                      <CoachLiveStreamOffer
+                        slug={bootstrap.slug}
+                        adminToken={ownerAdminToken}
+                        onAttached={() => window.location.reload()}
+                      />
+                    )}
                     {bootstrap?.scheduledStartAt && (
                       <div className="mt-3">
                         <p className="text-blue-400 text-xs mb-2">
@@ -1115,6 +1139,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                       sportId={scoreboardData.sportId ?? bootstrap?.sport}
                       crowdsource={overlayCrowdsource}
                       onEditClock={scoreboardEditable ? () => setClockSheetOpen(true) : undefined}
+                      onEditPeriod={scoreboardEditable ? () => setHalfSheetOpen(true) : undefined}
                       onCommitScore={scoreboardEditable ? commitScore : undefined}
                     />
                   )}
@@ -1291,6 +1316,15 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
           }}
           onClose={() => setClockSheetOpen(false)}
         />
+        <HalfEditSheet
+          isOpen={halfSheetOpen}
+          sportId={scoreboardData.sportId ?? bootstrap?.sport ?? 'soccer'}
+          onSave={async (period) => {
+            await scoreboardData.setPeriod(period);
+            await scoreHistory.refresh();
+          }}
+          onClose={() => setHalfSheetOpen(false)}
+        />
         {reporting && (
           <ReportEventSheet
             isOpen={overlayReport !== null}
@@ -1415,10 +1449,22 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                     paywallMessage: bootstrap?.paywallMessage,
                     allowSavePayment: bootstrap?.allowSavePayment,
                     scoreboardEnabled: bootstrap?.scoreboardEnabled,
-                    homeTeamName: bootstrap?.scoreboardHomeTeam || undefined,
-                    awayTeamName: bootstrap?.scoreboardAwayTeam || undefined,
-                    homeJerseyColor: bootstrap?.scoreboardHomeColor || undefined,
-                    awayJerseyColor: bootstrap?.scoreboardAwayColor || undefined,
+                    homeTeamName:
+                      (bootstrap?.scoreboardEnabled ? scoreboardData.homeTeam.name : null) ||
+                      bootstrap?.scoreboardHomeTeam ||
+                      undefined,
+                    awayTeamName:
+                      (bootstrap?.scoreboardEnabled ? scoreboardData.awayTeam.name : null) ||
+                      bootstrap?.scoreboardAwayTeam ||
+                      undefined,
+                    homeJerseyColor:
+                      (bootstrap?.scoreboardEnabled ? scoreboardData.homeTeam.color : null) ||
+                      bootstrap?.scoreboardHomeColor ||
+                      undefined,
+                    awayJerseyColor:
+                      (bootstrap?.scoreboardEnabled ? scoreboardData.awayTeam.color : null) ||
+                      bootstrap?.scoreboardAwayColor ||
+                      undefined,
                     allowViewerScoreEdit: bootstrap?.allowViewerScoreEdit,
                     allowViewerNameEdit: bootstrap?.allowViewerNameEdit,
                     allowViewerReporting: bootstrap?.allowViewerReporting,
@@ -1482,6 +1528,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                     time={scoreboardData.time}
                     mode="minimal"
                     editable={scoreboardEditable}
+                    onChangeHalf={() => setHalfSheetOpen(true)}
                     onScoreUpdate={scoreboardData.updateScore}
                     data-testid="scoreboard-v2"
                   />
@@ -1537,6 +1584,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                         time={scoreboardData.time}
                         mode="sidebar"
                         editable={scoreboardEditable}
+                        onChangeHalf={() => setHalfSheetOpen(true)}
                         onScoreUpdate={commitScore}
                         data-testid="scoreboard-v2"
                       />
@@ -1668,6 +1716,13 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                     </div>
                     <h2 className="text-2xl md:text-3xl font-bold mb-3 tracking-tight">Stream Offline</h2>
                     <p className="text-gray-400 text-sm md:text-base mb-6">No stream URL configured yet</p>
+                    {ownerAdminToken && bootstrap?.slug && (
+                      <CoachLiveStreamOffer
+                        slug={bootstrap.slug}
+                        adminToken={ownerAdminToken}
+                        onAttached={() => window.location.reload()}
+                      />
+                    )}
                     {bootstrap?.scheduledStartAt && (
                       <p className="text-blue-400 text-sm mb-4">
                         Scheduled: {new Date(bootstrap.scheduledStartAt).toLocaleString()}
@@ -1782,6 +1837,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                       sportId={scoreboardData.sportId ?? bootstrap?.sport}
                       crowdsource={overlayCrowdsource}
                       onEditClock={scoreboardEditable ? () => setClockSheetOpen(true) : undefined}
+                      onEditPeriod={scoreboardEditable ? () => setHalfSheetOpen(true) : undefined}
                       onCommitScore={scoreboardEditable ? commitScore : undefined}
                     />
                   )}
@@ -2341,6 +2397,15 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
             await scoreHistory.refresh();
           }}
           onClose={() => setClockSheetOpen(false)}
+        />
+        <HalfEditSheet
+          isOpen={halfSheetOpen}
+          sportId={scoreboardData.sportId ?? bootstrap?.sport ?? 'soccer'}
+          onSave={async (period) => {
+            await scoreboardData.setPeriod(period);
+            await scoreHistory.refresh();
+          }}
+          onClose={() => setHalfSheetOpen(false)}
         />
         {reporting && (
           <ReportEventSheet

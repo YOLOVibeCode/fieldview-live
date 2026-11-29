@@ -56,6 +56,7 @@ describe('Owner Authentication Routes', () => {
           password: 'password123',
           name: 'Test Owner',
           type: 'individual',
+          acceptTerms: true,
         })
         .expect(201);
 
@@ -76,8 +77,23 @@ describe('Owner Authentication Routes', () => {
           password: 'password123',
           name: 'Test Owner',
           type: 'individual',
+          acceptTerms: true,
         })
         .expect(400);
+    });
+
+    it('returns 400 if the Terms box is not accepted', async () => {
+      await request
+        .post('/api/owners/register')
+        .send({
+          email: 'test@example.com',
+          password: 'password123',
+          name: 'Test Owner',
+          type: 'individual',
+        })
+        .expect(400);
+
+      expect(mockAuthService.register).not.toHaveBeenCalled();
     });
 
     it('returns 400 if validation fails', async () => {

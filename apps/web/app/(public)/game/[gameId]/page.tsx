@@ -433,7 +433,7 @@ export default function CheckoutPage() {
                 </Button>
                 
                 <p className="text-xs sm:text-sm text-center text-muted-foreground">
-                  Secure payment powered by Square
+                  Secure payment powered by Stripe
                 </p>
               </form>
             </Form>

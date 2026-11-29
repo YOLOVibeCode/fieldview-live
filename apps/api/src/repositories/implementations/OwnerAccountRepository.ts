@@ -79,6 +79,8 @@ export class OwnerUserRepository implements IOwnerUserReader, IOwnerUserWriter {
         email: data.email,
         passwordHash: data.passwordHash,
         role: data.role,
+        termsAcceptedAt: data.termsAcceptedAt,
+        termsVersion: data.termsVersion,
       },
     });
   }

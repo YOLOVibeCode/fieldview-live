@@ -21,6 +21,7 @@
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
 import { BottomSheet, TouchButton } from '@/components/v2/primitives';
+import { LegalLinks } from '@/components/LegalLinks';
 import { ErrorBanner } from '@/components/v2/ErrorBanner';
 
 export interface ViewerAuthModalProps {
@@ -254,6 +255,7 @@ export function ViewerAuthModal({
           <br />
           No password required!
         </p>
+        <LegalLinks prefix="By registering you agree to our" testId="legal-links-viewer" />
       </div>
     </BottomSheet>
   );

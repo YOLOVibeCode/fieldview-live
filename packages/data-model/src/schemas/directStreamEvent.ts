@@ -95,8 +95,27 @@ export const GetEventBootstrapSchema = z.object({
   eventSlug: z.string(),
 });
 
+/**
+ * Coach form: opponent, kickoff, home/away. The server builds slug, title, board names.
+ */
+export const CreateOwnerGameSchema = z.object({
+  opponent: z.string().min(1, 'Opponent is required').max(100),
+  startsAt: z.coerce.date(),
+  home: z.boolean(),
+  timeZone: z.string().min(1).max(64).optional(),
+});
+
+export const UpdateOwnerGameSchema = z.object({
+  opponent: z.string().min(1).max(100).optional(),
+  startsAt: z.coerce.date().optional(),
+  home: z.boolean().optional(),
+  title: z.string().min(3).max(200).optional(),
+});
+
 export type CreateDirectStreamEventInput = z.infer<typeof CreateDirectStreamEventSchema>;
 export type UpdateDirectStreamEventInput = z.infer<typeof UpdateDirectStreamEventSchema>;
 export type ListDirectStreamEventsQuery = z.infer<typeof ListDirectStreamEventsQuerySchema>;
 export type GetEventBootstrapQuery = z.infer<typeof GetEventBootstrapSchema>;
+export type CreateOwnerGameInput = z.infer<typeof CreateOwnerGameSchema>;
+export type UpdateOwnerGameInput = z.infer<typeof UpdateOwnerGameSchema>;
 
