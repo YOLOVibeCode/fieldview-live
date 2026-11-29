@@ -69,6 +69,12 @@ paths:
     $ref: './paths/owners.yaml#/paths/~1owners~1me~1text-commands~1phones~1{phoneId}'
   /owners/me/text-commands/history:
     $ref: './paths/owners.yaml#/paths/~1owners~1me~1text-commands~1history'
+  /owners/direct-streams/{id}/games:
+    $ref: './paths/owners.yaml#/paths/~1owners~1direct-streams~1{id}~1games'
+  /owners/direct-streams/{id}/games/{gameId}:
+    $ref: './paths/owners.yaml#/paths/~1owners~1direct-streams~1{id}~1games~1{gameId}'
+  /owners/direct-streams/{id}/games/{gameId}/archive:
+    $ref: './paths/owners.yaml#/paths/~1owners~1direct-streams~1{id}~1games~1{gameId}~1archive'
   /admin/search:
     $ref: './paths/admin.yaml#/paths/~1admin~1search'
   /admin/login:

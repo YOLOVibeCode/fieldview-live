@@ -211,6 +211,16 @@ export interface OwnerPaymentsAgreementResult {
 
 // A coach's game page as the owner list shows it (GET /api/owners/direct-streams).
 // Viewers watch it at /direct/<slug>.
+export interface OwnerGameSummary {
+  id: string;
+  eventSlug: string;
+  title: string;
+  scheduledStartAt: string | null;
+  status: string;
+  scoreboardHomeTeam: string | null;
+  scoreboardAwayTeam: string | null;
+}
+
 export interface OwnerDirectStreamSummary {
   id: string;
   slug: string;
@@ -918,6 +928,32 @@ export const apiClient = {
     return apiRequest<OwnerLedgerResponse>(`/api/owners/me/ledger`, {
       headers: { ...withBearerToken(ownerToken) },
     });
+  },
+
+  /** Games under one team page. */
+  async ownerTeamGames(
+    ownerToken: string,
+    teamPageId: string
+  ): Promise<{ games: OwnerGameSummary[] }> {
+    return apiRequest<{ games: OwnerGameSummary[] }>(
+      `/api/owners/direct-streams/${encodeURIComponent(teamPageId)}/games`,
+      { headers: { ...withBearerToken(ownerToken) } }
+    );
+  },
+
+  async createOwnerTeamGame(
+    ownerToken: string,
+    teamPageId: string,
+    body: { opponent: string; startsAt: string; home: boolean; timeZone?: string }
+  ): Promise<{ game: OwnerGameSummary }> {
+    return apiRequest<{ game: OwnerGameSummary }>(
+      `/api/owners/direct-streams/${encodeURIComponent(teamPageId)}/games`,
+      {
+        method: 'POST',
+        headers: { ...withBearerToken(ownerToken) },
+        body: JSON.stringify(body),
+      }
+    );
   },
 
   /** The coach's game pages, newest first. */

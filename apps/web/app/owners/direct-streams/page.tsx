@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 
 import { DirectStreamLink } from '@/components/DirectStreamLink';
+import { TeamGamesPanel } from '@/components/TeamGamesPanel';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -29,6 +30,16 @@ type DirectStream = {
   listed: boolean;
   createdAt: string;
 };
+
+/** Team page address from the team name (`Sting WTX Quinn 2009` → `sting-wtx-quinn-2009`). */
+function suggestTeamSlug(title: string): string {
+  return title
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+}
 
 function centsToUsd(cents: number): string {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
@@ -76,6 +87,7 @@ async function ownerApi<TResponse>(
 export default function OwnerDirectStreamsPage() {
   const router = useRouter();
   const [authenticated, setAuthenticated] = useState(false);
+  const [ownerToken, setOwnerToken] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [streams, setStreams] = useState<DirectStream[]>([]);
@@ -102,6 +114,7 @@ export default function OwnerDirectStreamsPage() {
   const [newPassword, setNewPassword] = useState('');
   const [newStreamUrl, setNewStreamUrl] = useState('');
   const [newSport, setNewSport] = useState('soccer');
+  const [slugTouched, setSlugTouched] = useState(false);
   const [creating, setCreating] = useState(false);
 
   // Archive
@@ -132,6 +145,7 @@ export default function OwnerDirectStreamsPage() {
       router.replace('/owners/login');
       return;
     }
+    setOwnerToken(token);
     setAuthenticated(true);
   }, [router]);
 
@@ -215,7 +229,7 @@ export default function OwnerDirectStreamsPage() {
           adminPassword: newPassword,
           streamUrl: newStreamUrl.trim() || undefined,
           chatEnabled: true,
-          scoreboardEnabled: false,
+          scoreboardEnabled: true,
           sport: newSport,
         },
       });
@@ -225,6 +239,7 @@ export default function OwnerDirectStreamsPage() {
       setNewPassword('');
       setNewStreamUrl('');
       setNewSport('soccer');
+      setSlugTouched(false);
       await fetchStreams();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to create stream');
@@ -264,8 +279,8 @@ export default function OwnerDirectStreamsPage() {
         <div className="container mx-auto max-w-6xl px-4 sm:px-6 py-3 sm:py-4">
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-semibold truncate">Direct Streams</h1>
-              <p className="text-xs sm:text-sm text-muted-foreground hidden sm:block">Your game pages, and the link to share for each</p>
+              <h1 className="text-xl sm:text-2xl font-semibold truncate">Team pages</h1>
+              <p className="text-xs sm:text-sm text-muted-foreground hidden sm:block">One page for the team. Add a game, then hand out that game's link.</p>
             </div>
             <div className="flex items-center gap-2">
               <Button variant="ghost" size="sm" onClick={() => router.push('/owners/dashboard')}>Dashboard</Button>
@@ -294,33 +309,64 @@ export default function OwnerDirectStreamsPage() {
               <option value="archived">Archived</option>
               <option value="all">All</option>
             </select>
-            <span className="text-sm text-muted-foreground">{streams.length} stream{streams.length !== 1 ? 's' : ''}</span>
+            <span className="text-sm text-muted-foreground">{streams.length} team page{streams.length !== 1 ? 's' : ''}</span>
           </div>
-          <Button onClick={() => setShowCreate(!showCreate)}>
-            {showCreate ? 'Cancel' : '+ Create Direct Stream'}
+          <Button
+            type="button"
+            onClick={() => setShowCreate(!showCreate)}
+            data-testid="btn-toggle-create-team-page"
+          >
+            {showCreate ? 'Cancel' : '+ Create team page'}
           </Button>
         </div>
 
         {showCreate && (
-          <Card>
+          <Card data-testid="form-create-team-page">
             <CardHeader>
-              <CardTitle>Create Direct Stream</CardTitle>
-              <CardDescription>Set up a new direct stream page</CardDescription>
+              <CardTitle>Create team page</CardTitle>
+              <CardDescription>Parents open games from this page. You add each game under it.</CardDescription>
             </CardHeader>
             <CardContent>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 max-w-2xl">
                 <div className="space-y-1">
-                  <Label htmlFor="new-slug">Slug</Label>
-                  <Input id="new-slug" placeholder="my-stream" value={newSlug} onChange={(e) => setNewSlug(e.target.value)} />
-                  <p className="text-xs text-muted-foreground">Lowercase, alphanumeric, hyphens only</p>
+                  <Label htmlFor="new-title">Team name</Label>
+                  <Input
+                    id="new-title"
+                    data-testid="input-team-name"
+                    placeholder="Sting WTX Quinn 2009"
+                    value={newTitle}
+                    onChange={(e) => {
+                      const title = e.target.value;
+                      setNewTitle(title);
+                      if (!slugTouched) setNewSlug(suggestTeamSlug(title));
+                    }}
+                  />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="new-title">Title</Label>
-                  <Input id="new-title" placeholder="My Stream" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />
+                  <Label htmlFor="new-slug">Team page link</Label>
+                  <Input
+                    id="new-slug"
+                    data-testid="input-team-slug"
+                    placeholder="sting-wtx-quinn-2009"
+                    value={newSlug}
+                    onChange={(e) => {
+                      setSlugTouched(true);
+                      setNewSlug(e.target.value);
+                    }}
+                  />
+                  <p className="text-xs text-muted-foreground">Lowercase letters, numbers, and hyphens. Suggested from the team name.</p>
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="new-password">Admin Password</Label>
-                  <Input id="new-password" type="password" placeholder="Min 8 characters" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+                  <Label htmlFor="new-password">Helper password</Label>
+                  <Input
+                    id="new-password"
+                    data-testid="input-helper-password"
+                    type="password"
+                    placeholder="Min 8 characters"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                  />
+                  <p className="text-xs text-muted-foreground">For you and helpers on game day. Parents never see this.</p>
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor="new-stream-url">Stream URL (optional)</Label>
@@ -342,8 +388,13 @@ export default function OwnerDirectStreamsPage() {
                 </div>
               </div>
               <div className="mt-4">
-                <Button onClick={handleCreate} disabled={creating || !newSlug.trim() || !newTitle.trim() || newPassword.length < 8}>
-                  {creating ? 'Creating…' : 'Create Stream'}
+                <Button
+                  type="button"
+                  data-testid="btn-create-team-page"
+                  onClick={handleCreate}
+                  disabled={creating || !newSlug.trim() || !newTitle.trim() || newPassword.length < 8}
+                >
+                  {creating ? 'Creating…' : 'Create team page'}
                 </Button>
               </div>
             </CardContent>
@@ -358,7 +409,7 @@ export default function OwnerDirectStreamsPage() {
         ) : streams.length === 0 ? (
           <Card>
             <CardContent className="py-8">
-              <p className="text-sm text-muted-foreground text-center">No direct streams found.</p>
+              <p className="text-sm text-muted-foreground text-center">No team pages yet.</p>
             </CardContent>
           </Card>
         ) : (
@@ -409,6 +460,13 @@ export default function OwnerDirectStreamsPage() {
                             )}
                           </td>
                         </tr>
+                        {s.status === 'active' && ownerToken && (
+                          <tr data-testid={`row-team-games-${s.slug}`}>
+                            <td colSpan={6} className="px-3 py-3 border-t bg-background" onClick={(e) => e.stopPropagation()}>
+                              <TeamGamesPanel teamPageId={s.id} teamSlug={s.slug} ownerToken={ownerToken} />
+                            </td>
+                          </tr>
+                        )}
                         {editingId === s.id && (
                           <tr>
                             <td colSpan={6} className="px-3 py-4 border-t bg-muted/10">
