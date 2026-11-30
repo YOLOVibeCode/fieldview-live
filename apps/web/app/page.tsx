@@ -47,6 +47,13 @@ export default function HomePage() {
             >
               Get Started
             </Link>
+            <Link
+              href="/schools"
+              className="inline-flex items-center justify-center rounded-lg border-2 border-muted-foreground/40 bg-background px-6 py-3 sm:px-8 sm:py-4 text-base sm:text-lg font-semibold text-foreground hover:bg-muted/40 transition-all duration-200 active:scale-[0.98]"
+              data-testid="link-for-schools"
+            >
+              For schools
+            </Link>
           </div>
 
           {/* Features */}
