@@ -62,13 +62,13 @@ export function GuestNamePrompt({ slug, onSubmit, 'data-testid': dataTestId }: G
 
   return (
     <div
-      className="max-w-md mx-auto p-6 bg-white rounded-lg shadow-md"
+      className="max-w-md mx-auto p-6 rounded-lg border border-border bg-card text-card-foreground shadow-md"
     >
       <form data-testid={dataTestId || 'form-guest-name'} onSubmit={handleSubmit}>
         <div className="mb-4">
           <label
             htmlFor={inputId}
-            className="block text-sm font-medium text-gray-700 mb-2"
+            className="block text-sm font-medium text-foreground mb-2"
           >
             What should we call you?
           </label>
@@ -80,7 +80,7 @@ export function GuestNamePrompt({ slug, onSubmit, 'data-testid': dataTestId }: G
             value={name}
             onChange={(e) => handleChange(e.target.value)}
             placeholder="Enter your name"
-            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full px-3 py-2 border border-border bg-background text-foreground rounded-md focus:outline-none focus:ring-2 focus:ring-ring"
             aria-describedby={error ? 'error-guest-name' : undefined}
             autoFocus
           />
@@ -95,7 +95,7 @@ export function GuestNamePrompt({ slug, onSubmit, 'data-testid': dataTestId }: G
         <button
           type="submit"
           data-testid="btn-join-chat"
-          className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-md transition-colors"
+          className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-medium py-2 px-4 rounded-md transition-colors"
         >
           Join Chat
         </button>

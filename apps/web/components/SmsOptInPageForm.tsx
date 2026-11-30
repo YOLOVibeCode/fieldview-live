@@ -36,7 +36,7 @@ export function SmsOptInPageForm() {
 
   if (status.kind === 'done') {
     return (
-      <p className="rounded-md border border-green-600/30 bg-green-50 p-4 text-sm text-green-900" data-testid="sms-opt-in-done">
+      <p className="rounded-md border border-success/40 bg-success/15 p-4 text-sm text-foreground" data-testid="sms-opt-in-done">
         You&apos;re opted in. {SMS_BRAND} may text you game alerts, score updates, and payment links. Message frequency
         varies. Message and data rates may apply. Reply STOP to opt out, HELP for help.
       </p>
