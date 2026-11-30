@@ -143,6 +143,19 @@ vi.mock('@/hooks/useViewerIdentity', () => ({
   useViewerIdentity: (...args: unknown[]) => mockViewerIdentity(...args),
 }));
 
+const mockOwnerAdminUnlock = vi.fn(() => ({
+  adminToken: null as string | null,
+  canEditPayments: false,
+  viewerInfo: undefined,
+}));
+vi.mock('@/hooks/useOwnerAdminUnlock', () => ({
+  useOwnerAdminUnlock: (...args: unknown[]) => mockOwnerAdminUnlock(...args),
+}));
+
+vi.mock('@/components/CoachLiveStreamOffer', () => ({
+  CoachLiveStreamOffer: () => null,
+}));
+
 const mockCollapsiblePanel = vi.fn(() => ({
   collapsed: false,
   isCollapsed: false,
@@ -233,6 +246,11 @@ describe('DirectStreamPageBase integration', () => {
     localStorageMock.clear();
     Object.defineProperty(globalThis, 'localStorage', { value: localStorageMock, writable: true });
     vi.stubGlobal('fetch', vi.fn());
+    mockOwnerAdminUnlock.mockReturnValue({
+      adminToken: null,
+      canEditPayments: false,
+      viewerInfo: undefined,
+    });
   });
 
   afterEach(() => {
@@ -245,7 +263,7 @@ describe('DirectStreamPageBase integration', () => {
   describe('Offline state (no stream URL)', () => {
     it('should show Stream Offline message', async () => {
       await renderPage();
-      await waitFor(() => expect(screen.getAllByText(/Stream Offline/).length).toBeGreaterThan(0));
+      await waitFor(() => expect(screen.getAllByText(/No game right now/).length).toBeGreaterThan(0));
     });
 
     it('should show scheduled date when scheduledStartAt is set', async () => {
@@ -263,7 +281,7 @@ describe('DirectStreamPageBase integration', () => {
 
     it('should not show Notify Me when no schedule', async () => {
       await renderPage({ scheduledStartAt: null });
-      await waitFor(() => expect(screen.getAllByText(/Stream Offline/).length).toBeGreaterThan(0));
+      await waitFor(() => expect(screen.getAllByText(/No game right now/).length).toBeGreaterThan(0));
       expect(screen.queryByTestId('btn-notify-me')).not.toBeInTheDocument();
       expect(screen.queryByTestId('btn-notify-me-landscape')).not.toBeInTheDocument();
     });
@@ -301,9 +319,9 @@ describe('DirectStreamPageBase integration', () => {
       expect(screen.getByTestId('viewer-count')).toHaveTextContent('5');
     });
 
-    it('should show Admin Panel button', async () => {
+    it('should hide Admin Panel from parents', async () => {
       await renderPage();
-      expect(screen.getByTestId('btn-open-admin-panel')).toBeInTheDocument();
+      expect(screen.queryByTestId('btn-open-admin-panel')).not.toBeInTheDocument();
     });
   });
 
@@ -549,7 +567,7 @@ describe('DirectStreamPageBase integration', () => {
       await waitFor(() => expect(screen.getByTestId('error-overlay')).toBeInTheDocument(), { timeout: 5000 });
       expect(screen.getAllByText('Unable to Load Stream')).toHaveLength(1);
       expect(screen.queryByTestId('mock-stream-player')).not.toBeInTheDocument();
-      expect(screen.getByTestId('btn-update-stream')).toHaveTextContent(/Open Admin Panel/);
+      expect(screen.queryByTestId('btn-update-stream')).not.toBeInTheDocument();
     });
 
     it('should show "Unable to Load Stream" and Open Admin Panel button when status is error', async () => {
@@ -569,8 +587,7 @@ describe('DirectStreamPageBase integration', () => {
       );
       await waitFor(() => expect(screen.getByTestId('error-overlay')).toBeInTheDocument(), { timeout: 5000 });
       expect(screen.getByText('Unable to Load Stream')).toBeInTheDocument();
-      expect(screen.getByTestId('btn-update-stream')).toBeInTheDocument();
-      expect(screen.getByTestId('btn-update-stream')).toHaveTextContent(/Open Admin Panel/);
+      expect(screen.queryByTestId('btn-update-stream')).not.toBeInTheDocument();
     });
   });
 
@@ -578,22 +595,30 @@ describe('DirectStreamPageBase integration', () => {
   // D12 — Admin panel open/close + sub-panels
   // ====================================================================
   describe('Admin panel', () => {
+    beforeEach(() => {
+      mockOwnerAdminUnlock.mockReturnValue({
+        adminToken: 'owner-jwt',
+        canEditPayments: true,
+        viewerInfo: undefined,
+      });
+    });
+
     it('should open admin panel on button click and show Stream Settings', async () => {
       await renderPage();
       const user = userEvent.setup();
       await user.click(screen.getByTestId('btn-open-admin-panel'));
-      await waitFor(() => expect(screen.getByText('Stream Settings')).toBeInTheDocument());
-      expect(screen.getByTestId('btn-close-edit')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByTestId('btn-close-edit')).toBeInTheDocument());
+      expect(screen.getAllByText('Stream Settings').length).toBeGreaterThan(0);
     });
 
     it('should close admin panel on Close click', async () => {
       await renderPage();
       const user = userEvent.setup();
       await user.click(screen.getByTestId('btn-open-admin-panel'));
-      await waitFor(() => expect(screen.getByText('Stream Settings')).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByTestId('btn-close-edit')).toBeInTheDocument());
 
       await user.click(screen.getByTestId('btn-close-edit'));
-      await waitFor(() => expect(screen.queryByText('Stream Settings')).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByTestId('btn-close-edit')).not.toBeInTheDocument());
       expect(screen.getByTestId('btn-open-admin-panel')).toBeInTheDocument();
     });
 
@@ -601,7 +626,7 @@ describe('DirectStreamPageBase integration', () => {
       await renderPage();
       const user = userEvent.setup();
       await user.click(screen.getByTestId('btn-open-admin-panel'));
-      await waitFor(() => expect(screen.getByText('Stream Settings')).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByTestId('btn-close-edit')).toBeInTheDocument());
       const producerPanel = screen.queryByTestId('producer-panel-locked') ?? screen.queryByTestId('producer-panel');
       expect(producerPanel).toBeInTheDocument();
     });
@@ -610,7 +635,7 @@ describe('DirectStreamPageBase integration', () => {
       await renderPage();
       const user = userEvent.setup();
       await user.click(screen.getByTestId('btn-open-admin-panel'));
-      await waitFor(() => expect(screen.getByText('Stream Settings')).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByTestId('btn-close-edit')).toBeInTheDocument());
       const analyticsPanel = screen.queryByTestId('viewer-analytics-panel') ?? screen.queryByTestId('viewer-analytics-loading');
       expect(analyticsPanel).toBeInTheDocument();
     });
@@ -731,6 +756,11 @@ describe('DirectStreamPageBase integration', () => {
   // ====================================================================
   describe('Accessibility', () => {
     it('should have accessible admin panel button', async () => {
+      mockOwnerAdminUnlock.mockReturnValue({
+        adminToken: 'owner-jwt',
+        canEditPayments: true,
+        viewerInfo: undefined,
+      });
       await renderPage();
       const adminBtn = screen.getByTestId('btn-open-admin-panel');
       expect(adminBtn).toHaveTextContent('Admin Panel');
