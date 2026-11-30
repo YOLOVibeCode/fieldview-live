@@ -1004,7 +1004,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
           videoSection={
             <div
               ref={containerRef}
-              className="relative w-full h-full bg-gradient-to-br from-gray-900 to-black"
+              className="relative w-full h-full bg-gradient-to-br from-gray-900 to-black border border-white/15 rounded-lg overflow-hidden"
             >
               {/* Viewer identity (portrait) - top right */}
               {globalAuth.isAuthenticated && (
@@ -1056,7 +1056,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
                       </svg>
                     </div>
-                    <h2 className="text-lg font-bold mb-1">Stream Offline</h2>
+                    <h2 className="text-lg font-bold mb-1">No game right now</h2>
                     <p className="text-gray-400 text-xs">No stream configured</p>
                     {ownerAdminToken && bootstrap?.slug && (
                       <CoachLiveStreamOffer
@@ -1400,7 +1400,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                     ))}
                   </div>
                 )}
-                {!isEditing && (
+                {!isEditing && ownerAdminToken && (
                   <TouchButton
                     onClick={() => setIsEditing(true)}
                     size="sm"
@@ -1632,7 +1632,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
           <div className="flex-1 flex flex-col items-center justify-center">
             <div
               ref={containerRef}
-              className="relative w-full aspect-video bg-gradient-to-br from-gray-900 to-black rounded-xl overflow-hidden shadow-2xl border border-white/10"
+              className="relative w-full aspect-video bg-gradient-to-br from-gray-900 to-black rounded-lg overflow-hidden shadow-2xl border border-white/15"
               style={{ minHeight: isMobile ? '200px' : isTablet ? '300px' : '400px' }}
             >
               {/* Paywall Blocker Overlay */}
@@ -1714,7 +1714,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                       {/* Subtle glow effect */}
                       <div className="absolute inset-0 w-20 h-20 mx-auto bg-blue-500/10 rounded-full blur-xl animate-pulse" />
                     </div>
-                    <h2 className="text-2xl md:text-3xl font-bold mb-3 tracking-tight">Stream Offline</h2>
+                    <h2 className="text-2xl md:text-3xl font-bold mb-3 tracking-tight">No game right now</h2>
                     <p className="text-gray-400 text-sm md:text-base mb-6">No stream URL configured yet</p>
                     {ownerAdminToken && bootstrap?.slug && (
                       <CoachLiveStreamOffer
@@ -1729,6 +1729,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                       </p>
                     )}
                     <div className="flex items-center gap-3 justify-center flex-wrap">
+                      {ownerAdminToken && (
                       <TouchButton
                         onClick={() => setIsEditing(true)}
                         variant="primary"
@@ -1737,6 +1738,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                       >
                         Open Admin Panel
                       </TouchButton>
+                      )}
                       {bootstrap?.scheduledStartAt && !showNotifyMe && (
                         <button
                           onClick={() => setShowNotifyMe(true)}
@@ -1786,6 +1788,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                     </div>
                     <h2 className="text-2xl md:text-3xl font-bold mb-3 tracking-tight">Unable to Load Stream</h2>
                     <p className="text-gray-400 text-sm md:text-base mb-6">Please check the stream URL and try again</p>
+                    {ownerAdminToken && (
                     <TouchButton
                       onClick={() => setIsEditing(true)}
                       variant="primary"
@@ -1794,6 +1797,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                     >
                       Open Admin Panel
                     </TouchButton>
+                    )}
                   </div>
                 </div>
               )}

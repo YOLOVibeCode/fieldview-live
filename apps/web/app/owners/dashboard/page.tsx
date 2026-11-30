@@ -181,14 +181,14 @@ function DashboardInner() {
         {showConnectedToast && (
           <div
             data-testid="toast-payments-connected"
-            className="rounded-lg bg-green-50 border border-green-200 p-4 text-green-800 text-sm flex items-start justify-between gap-4"
+            className="rounded-lg bg-success/15 border border-success/40 p-4 text-foreground text-sm flex items-start justify-between gap-4"
             role="status"
           >
             <span>Payouts connected successfully!</span>
             <button
               type="button"
               onClick={() => setShowConnectedToast(false)}
-              className="text-green-700 hover:text-green-900 font-medium shrink-0"
+              className="text-foreground/80 hover:text-foreground font-medium shrink-0"
               aria-label="Dismiss notification"
               data-testid="btn-dismiss-payments-connected"
             >
