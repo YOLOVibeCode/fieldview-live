@@ -139,7 +139,7 @@ const DAY_AND_TIME: Intl.DateTimeFormatOptions = {
 
 const PILL = 'inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium';
 const NOTICE_AMBER = 'rounded-lg bg-amber-50 border border-amber-200 p-3 text-amber-900 text-sm';
-const NOTICE_GREEN = 'rounded-lg bg-green-50 border border-green-200 p-3 text-green-800 text-sm';
+const NOTICE_GREEN = 'rounded-lg bg-success/15 border border-success/40 p-3 text-foreground text-sm';
 const ERROR_LINE = 'text-sm text-destructive';
 
 function getOwnerToken(): string | null {

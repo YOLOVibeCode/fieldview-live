@@ -17,6 +17,7 @@ describe('SchoolsPage', () => {
     render(<SchoolsPage />);
 
     expect(screen.getByTestId('page-schools')).toBeInTheDocument();
+    expect(screen.getByTestId('card-schools')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
       /Record the game\. Hand parents one link/i
     );

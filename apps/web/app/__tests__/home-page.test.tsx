@@ -49,6 +49,9 @@ describe('HomePage', () => {
   it('keeps owner login and get started', () => {
     render(<HomePage />);
 
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      /Record the game\. Hand parents one link/i
+    );
     expect(screen.getByTestId('link-owner-login')).toHaveAttribute('href', '/owners/login');
     expect(screen.getByTestId('link-owner-register')).toHaveAttribute('href', '/owners/register');
   });

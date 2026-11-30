@@ -129,7 +129,7 @@ function ProviderCard({ provider, onChange }: ProviderCardProps) {
           <div
             data-testid={`notice-connected-${id}`}
             role="status"
-            className="rounded-lg bg-green-50 border border-green-200 p-3 text-green-800 text-sm"
+            className="rounded-lg bg-success/15 border border-success/40 p-3 text-foreground text-sm"
           >
             {displayName} is connected. Use “Find live stream” on a stream&apos;s admin panel to pull in a live link.
           </div>
