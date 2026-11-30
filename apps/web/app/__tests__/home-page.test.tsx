@@ -53,6 +53,12 @@ describe('HomePage', () => {
     expect(screen.getByTestId('link-owner-register')).toHaveAttribute('href', '/owners/register');
   });
 
+  it('links to the school fundraiser page', () => {
+    render(<HomePage />);
+
+    expect(screen.getByTestId('link-for-schools')).toHaveAttribute('href', '/schools');
+  });
+
   it('names Stripe, not Square, as the payment processor', () => {
     render(<HomePage />);
 
