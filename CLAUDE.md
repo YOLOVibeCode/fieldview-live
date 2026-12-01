@@ -34,7 +34,8 @@ deploy key.
   them back. `docs/RELAY-CONNECT-HUB-MIGRATION.md`, `START-MARKETPLACE-CHECKLIST.md` and
   `DEPLOYMENT-MARKETPLACE-MODEL-A.md` are historical.
 
-**Still gating the first real coach:** the attorney's review of the Recipient Agreement.
+**Go-live (owner decision, 2026-11-30):** paid games are open to real coaches now. Attorney review of the
+Recipient Agreement is not a gate. The remaining step is one real paid checkout on production.
 
 **🔒 Security:** the relay docs keys were redacted on 2026-07-19. If the previously exposed values were not
 rotated, rotate them.
