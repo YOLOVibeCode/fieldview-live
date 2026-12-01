@@ -12,8 +12,13 @@ const ownerUpdate = vi.fn();
 const entitlementGetByPurchaseId = vi.fn();
 const entitlementUpdate = vi.fn();
 
+const directStreamFindUnique = vi.fn();
+
 vi.mock('../../lib/prisma', () => ({
-  prisma: { viewerIdentity: { findUnique: vi.fn().mockResolvedValue({ email: 'viewer@example.com' }) } },
+  prisma: {
+    viewerIdentity: { findUnique: vi.fn().mockResolvedValue({ email: 'viewer@example.com' }) },
+    directStream: { findUnique: (...args: unknown[]) => directStreamFindUnique(...args) },
+  },
 }));
 
 vi.mock('../../repositories/implementations/PurchaseRepository', () => ({
@@ -32,10 +37,15 @@ vi.mock('../../repositories/implementations/EntitlementRepository', () => ({
 }));
 
 import type { PurchaseFulfillmentService } from '../../services/PurchaseFulfillmentService';
-import { createMarketplaceWebhookRouter, setPurchaseFulfillmentService } from '../webhooks.marketplace';
+import {
+  createMarketplaceWebhookRouter,
+  setMarketplaceRefunder,
+  setPurchaseFulfillmentService,
+} from '../webhooks.marketplace';
 
 const CALLBACK = 'http://127.0.0.1/api/webhooks/marketplace';
 const fulfillPaidPurchase = vi.fn().mockResolvedValue({});
+const storeRefund = vi.fn().mockResolvedValue(undefined);
 
 function app() {
   const a = express();
@@ -93,6 +103,8 @@ describe('POST /api/webhooks/marketplace (event v1)', () => {
     entitlementUpdate.mockReset();
     fulfillPaidPurchase.mockClear();
     setPurchaseFulfillmentService({ fulfillPaidPurchase } as unknown as PurchaseFulfillmentService);
+    storeRefund.mockClear();
+    setMarketplaceRefunder({ refund: storeRefund });
   });
 
   afterEach(() => {
@@ -197,5 +209,83 @@ describe('POST /api/webhooks/marketplace (event v1)', () => {
     const res = await send(v1('marketplace.purchase.paid'), 'wrong');
     expect(res.status).toBe(401);
     expect(fulfillPaidPurchase).not.toHaveBeenCalled();
+  });
+
+  // The relay sends checkout.completed for a one-time purchase only when Stripe has
+  // not collected the money yet (payment_status !== 'paid', e.g. bank debit). The
+  // money is confirmed later by purchase.paid; unlocking now gives the game away.
+  it('does not unlock on marketplace.checkout.completed (payment still pending)', async () => {
+    getById.mockResolvedValue({ id: 'purchase_1', status: 'created', amountCents: 500, viewerId: 'v1' });
+    const res = await send(v1('marketplace.checkout.completed'));
+    expect(res.status).toBe(200);
+    expect(fulfillPaidPurchase).not.toHaveBeenCalled();
+  });
+
+  // An abandoned Stripe session expires and marks the purchase failed; if the parent
+  // paid on another session for the same purchase, that money must still unlock.
+  it('fulfills a paid event for a purchase that an expired session marked failed', async () => {
+    getById.mockResolvedValue({ id: 'purchase_1', status: 'failed', amountCents: 500, viewerId: 'v1' });
+    const res = await send(v1('marketplace.purchase.paid'));
+    expect(res.status).toBe(200);
+    expect(fulfillPaidPurchase).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a parent who bought days ahead unlocked through the scheduled game', async () => {
+    const gameStart = new Date(Date.now() + 72 * 60 * 60 * 1000);
+    getById.mockResolvedValue({
+      id: 'purchase_1',
+      status: 'created',
+      amountCents: 500,
+      viewerId: 'v1',
+      directStreamId: 'ds_1',
+    });
+    directStreamFindUnique.mockResolvedValue({ scheduledStartAt: null, events: [{ scheduledStartAt: gameStart }] });
+    await send(v1('marketplace.purchase.paid'));
+    const [input] = fulfillPaidPurchase.mock.calls[0] as [{ accessUntil?: Date }];
+    expect(input.accessUntil?.getTime()).toBe(gameStart.getTime() + 6 * 60 * 60 * 1000);
+  });
+
+  // Pay, back, Pay can create two Stripe sessions for one purchase. The parent
+  // already has access from the first payment, so the second is given back.
+  it('refunds a second payment for an already-paid purchase', async () => {
+    getById.mockResolvedValue({
+      id: 'purchase_1',
+      status: 'paid',
+      amountCents: 500,
+      viewerId: 'v1',
+      paymentProviderPaymentId: 'pay_first',
+    });
+    const res = await send(v1('marketplace.purchase.paid', {
+      refs: { orderId: 'ord_2', paymentId: 'pay_second', subscriptionId: null, refundId: null, disputeId: null },
+    }));
+    expect(res.status).toBe(200);
+    expect(fulfillPaidPurchase).not.toHaveBeenCalled();
+    expect(storeRefund).toHaveBeenCalledWith(
+      expect.objectContaining({ sellerKey: 'owner_1', paymentId: 'pay_second', amountCents: 500, refundId: 'dup-pay_second' }),
+    );
+  });
+
+  it('does not refund a repeat of the same payment', async () => {
+    getById.mockResolvedValue({
+      id: 'purchase_1',
+      status: 'paid',
+      amountCents: 500,
+      viewerId: 'v1',
+      paymentProviderPaymentId: 'pay_1',
+    });
+    await send(v1('marketplace.purchase.paid'));
+    expect(storeRefund).not.toHaveBeenCalled();
+  });
+
+  it('marks the coach not ready when their seller disconnects', async () => {
+    ownerFindById.mockResolvedValue({ id: 'owner_1', paymentsConnectedAt: new Date() });
+    const res = await send(
+      v1('seller.disconnected', {
+        buyer: null,
+        seller: { ref: 'sel_1', key: 'owner_1', status: 'disconnected', chargesEnabled: false, payoutsEnabled: false, requirementsDue: [] },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(ownerUpdate).toHaveBeenCalledWith('owner_1', { paymentsConnectedAt: null });
   });
 });

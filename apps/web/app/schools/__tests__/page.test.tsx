@@ -32,13 +32,19 @@ describe('SchoolsPage', () => {
     expect(screen.getByTestId('step-parents-watch')).toHaveTextContent(/name and email/i);
   });
 
-  it('starts with a free game and does not claim paid checkout is ready', () => {
+  it('sells paid games: how a school charges, who gets the money, and the 10% fee', () => {
     render(<SchoolsPage />);
 
-    expect(screen.getByTestId('text-first-game-free')).toHaveTextContent(/first game should be free/i);
-    expect(screen.getByTestId('text-paid-later')).toHaveTextContent(/legal review/i);
-    expect(screen.getByTestId('page-schools').textContent).not.toMatch(/paid game is ready/i);
-    expect(screen.getByTestId('page-schools').textContent).not.toMatch(/turn on paywall today/i);
+    expect(screen.getByRole('heading', { name: /raise money with paid games/i })).toBeInTheDocument();
+    expect(screen.getByTestId('text-paid-how')).toHaveTextContent(/connect payments/i);
+    expect(screen.getByTestId('text-paid-how')).toHaveTextContent(/set a price/i);
+    expect(screen.getByTestId('text-paid-split')).toHaveTextContent(/10%/);
+    expect(screen.getByTestId('text-paid-split')).toHaveTextContent(/stripe/i);
+    expect(screen.getByTestId('text-first-game-free')).toHaveTextContent(/first game free/i);
+
+    const text = screen.getByTestId('page-schools').textContent ?? '';
+    expect(text).not.toMatch(/legal review/i);
+    expect(text).not.toMatch(/fundraising, later/i);
 
     expect(screen.getByTestId('link-schools-register')).toHaveAttribute('href', '/owners/register');
     expect(screen.getByTestId('link-schools-register')).toHaveTextContent(/start with a free game/i);

@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card';
 
 export const metadata: Metadata = {
   title: 'For schools',
-  description: 'Record a school game, hand parents one watch link, and raise money later with pay-per-view.',
+  description: 'Record a school game, hand parents one watch link, and raise money with pay-per-view.',
 };
 
 export default function SchoolsPage() {
@@ -57,15 +57,19 @@ export default function SchoolsPage() {
 
             <section className="space-y-2 text-sm sm:text-base text-muted-foreground" aria-labelledby="heading-schools-pay">
               <h2 id="heading-schools-pay" className="font-semibold text-lg text-foreground">
-                Fundraising, later
+                Raise money with paid games
               </h2>
-              <p>
-                When a paywall is on, parents pay through Stripe. The school (the coach&apos;s connected account) is the
-                seller. FieldView does not hold the money and does not store card numbers.
+              <p data-testid="text-paid-how">
+                Connect payments in your account (agree to the terms, then connect payouts). Then set a price on a game.
+                Parents pay once to watch it.
               </p>
-              <p data-testid="text-first-game-free">The first game should be free.</p>
-              <p data-testid="text-paid-later">
-                Paid streams wait on legal review. They are not something a school can turn on today and expect money.
+              <p data-testid="text-paid-split">
+                Parents pay through Stripe. The school (the coach&apos;s connected account) is the seller and gets the
+                money directly. FieldView takes a 10% platform fee, does not hold the money, and does not store card
+                numbers.
+              </p>
+              <p data-testid="text-first-game-free">
+                Tip: make the first game free so parents get used to the link, then charge for the next one.
               </p>
             </section>
 

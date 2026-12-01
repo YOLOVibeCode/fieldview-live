@@ -25,6 +25,8 @@ export interface FulfillPaidPurchaseInput {
   paymentId: string;
   split: PurchaseFulfillmentSplit;
   viewerEmail?: string | null;
+  /** When access ends for a purchase with no Game (DirectStream); see lib/direct-access-window. */
+  accessUntil?: Date;
 }
 
 export class PurchaseFulfillmentService {
@@ -75,7 +77,9 @@ export class PurchaseFulfillmentService {
 
     const now = new Date();
     const game = input.purchase.game;
-    const validTo = game?.endsAt ? new Date(game.endsAt) : new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    const validTo = game?.endsAt
+      ? new Date(game.endsAt)
+      : (input.accessUntil ?? new Date(now.getTime() + 24 * 60 * 60 * 1000));
     const tokenId = crypto.randomBytes(32).toString('hex');
     const entitlement = await this.entitlementWriter.create({
       purchaseId,
