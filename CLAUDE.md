@@ -15,7 +15,7 @@ deploy key.
 
 | Service | How FieldView reaches it |
 |---|---|
-| Payments | Noctusoft store marketplace, `NOCTUSOFT_STORE_BASE_URL` + `NOCTUSOFT_PRODUCT_KEY` (`packages/store-client`). The store runs on Square inside the relay; FieldView never calls Square. |
+| Payments | Noctusoft store marketplace, `NOCTUSOFT_STORE_BASE_URL` + `NOCTUSOFT_PRODUCT_KEY` (`packages/store-client`). The store runs on Stripe Connect inside the relay (seller onboarding opens connect.stripe.com); FieldView never calls Stripe or Square directly. |
 | SMS | Relay, `NOCTUSOFT_SMS_RELAY_BASE_URL` (`apps/api/src/lib/sms/RelaySmsClient.ts`) |
 | Email | Relay, `NOCTUSOFT_RELAY_BASE_URL` (`RelayEmailProvider`, the default) |
 
