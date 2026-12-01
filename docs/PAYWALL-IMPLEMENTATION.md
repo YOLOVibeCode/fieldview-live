@@ -335,6 +335,6 @@ and event level.
 ## 4. Still open
 
 - **Processing rate:** the store's card-processing rate is unconfirmed; the default is 2.9% + 30¢. It's one constant in `pricing.ts`.
-- **Recipient Agreement:** the attorney's review is still pending before the first real coach.
+- **Recipient Agreement:** v2 is in force. Attorney review is not a gate for real coaches (owner decision, 2026-11-30).
 - **Lite viewer:** `/lite` has its own paywall check, which has never unlocked paid viewers. Fold it into `resolvePaywall` and the token in PR-A or later.
 - **Old Playwright specs:** `paywall*.spec.ts` and `lite-viewer.spec.ts` still seed the old localStorage flag. Update them with PR-A.

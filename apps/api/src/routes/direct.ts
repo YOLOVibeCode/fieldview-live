@@ -1246,13 +1246,17 @@ router.post(
           where: { slug: parentSlug },
           select: { id: true, title: true },
         });
-        const viewer = stream
-          ? await prisma.viewerIdentity.findUnique({ where: { email }, select: { id: true } })
-          : null;
-        const entitlement = viewer && stream
+        // Checkout stores the email as typed, so match it without regard to case.
+        const viewers = stream
+          ? await prisma.viewerIdentity.findMany({
+              where: { email: { equals: email, mode: 'insensitive' } },
+              select: { id: true },
+            })
+          : [];
+        const entitlement = viewers.length > 0 && stream
           ? await prisma.entitlement.findFirst({
               where: {
-                purchase: { viewerId: viewer.id, directStreamId: stream.id },
+                purchase: { viewerId: { in: viewers.map((v) => v.id) }, directStreamId: stream.id },
                 status: 'active',
                 validTo: { gte: new Date() },
               },

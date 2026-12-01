@@ -1,8 +1,8 @@
 # School fundraiser week
 
-The goal: record a school game, hand parents **one FieldView watch link**, and (later) collect pay-per-view for the school.
+The goal: record a school game, hand parents **one FieldView watch link**, and collect pay-per-view for the school.
 
-Today (2026-11-29) production, UAT, and dev still run **v1.3.0.005**. They still say Square, Terms are SMS-only, and a coach cannot add a game from the owner UI. The coach path lives in open PRs. Do not hand a school a paid link until those are promoted and counsel has the packet.
+Today (2026-11-29) production, UAT, and dev still run **v1.3.0.005**. They still say Square, Terms are SMS-only, and a coach cannot add a game from the owner UI. The coach path lives in open PRs. (Those PRs, #297–#304, were promoted to production on 2026-11-29.)
 
 ## Merge order (into `develop`, then promote)
 
@@ -23,7 +23,7 @@ Apply the #304 migration on each environment. Do not skip #297 before #302.
 2. Make a team page. Connect Veo. Add a game (opponent + time + home/away). Copy the **game** link (`/direct/{team}/{YYYYMMDD-opponent}`).
 3. Go live on Veo. Confirm the game page attaches the stream (or **Use this stream**).
 4. Open the game link in a private window. One registration email, working watch link, scoreboard names match the teams.
-5. Do **not** turn on a paywall for the school game until `docs/legal/ATTORNEY-REVIEW.md` is signed off and one paid checkout has succeeded in UAT.
+5. Before charging a school: one paid checkout succeeds in UAT (test card), then one real $1 checkout on production, refunded. Attorney review is not a gate (owner decision, 2026-11-30).
 
 ## First school game
 
@@ -31,4 +31,4 @@ Apply the #304 migration on each environment. Do not skip #297 before #302.
 - You watch from the stands. The coach (you) works the owner path alone: add game, confirm attach, share link.
 - Pass: Veo connected, game added, stream attached without typing a Mux/HLS address, each parent got one email with a working link, board names right, no API 5xx.
 
-Fundraising (pay-per-view to the school) is the same path with the paywall on, after counsel and a real paid checkout. FieldView never holds the funds; Stripe splits at charge time to the connected seller.
+Fundraising (pay-per-view to the school) is the same path with the paywall on, after one real paid checkout. FieldView never holds the funds; Stripe splits at charge time to the connected seller.
