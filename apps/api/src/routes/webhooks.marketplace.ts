@@ -4,6 +4,7 @@
 
 import express, { type Router } from 'express';
 
+import { directStreamAccessUntil } from '../lib/direct-access-window';
 import { logger } from '../lib/logger';
 import { prisma } from '../lib/prisma';
 import { verifyMarketplaceWebhookSignatures } from '../lib/marketplace';
@@ -86,11 +87,13 @@ function referenceIdFromEvent(event: MarketplaceWebhookEvent): string | undefine
   return event.buyer?.userId || data?.reference_id || fromObject?.reference_id;
 }
 
-const PAID_TYPES = new Set([
-  'marketplace.purchase.paid',
-  'marketplace.checkout.completed',
-  'marketplace.payment.completed',
-]);
+// Not marketplace.checkout.completed: for a one-time purchase the relay sends it only
+// when Stripe has not collected the money yet (payment_status !== 'paid'). The money
+// is confirmed by a later purchase.paid; unlocking on checkout.completed gives it away.
+const PAID_TYPES = new Set(['marketplace.purchase.paid', 'marketplace.payment.completed']);
+// A purchase that can still be fulfilled. 'failed' is here because an abandoned
+// session's expiry marks the purchase failed even if the parent then paid on another.
+const FULFILLABLE_STATUSES = new Set(['created', 'failed']);
 const FAILED_TYPES = new Set([
   'marketplace.purchase.failed',
   'marketplace.checkout.expired',
@@ -132,7 +135,23 @@ router.post('/marketplace', (req, res, next) => {
         }
 
         const purchase = await purchaseRepo.getById(referenceId);
-        if (!purchase || purchase.status !== 'created') {
+        if (!purchase) {
+          return res.status(200).json({ received: true });
+        }
+        if (!FULFILLABLE_STATUSES.has(purchase.status)) {
+          if (purchase.paymentProviderPaymentId && purchase.paymentProviderPaymentId !== paymentId) {
+            // The parent paid twice for one purchase (e.g. Pay, back, Pay). Access is
+            // already granted; the second charge needs a refund from the coach's account.
+            logger.error(
+              {
+                purchaseId: purchase.id,
+                firstPaymentId: purchase.paymentProviderPaymentId,
+                secondPaymentId: paymentId,
+                amountCents: purchase.amountCents,
+              },
+              'DUPLICATE_CHARGE: second payment for an already-paid purchase; refund the second payment',
+            );
+          }
           return res.status(200).json({ received: true });
         }
 
@@ -148,11 +167,29 @@ router.post('/marketplace', (req, res, next) => {
           select: { email: true },
         });
 
+        let accessUntil: Date | undefined;
+        if (purchase.directStreamId) {
+          const stream = await prisma.directStream.findUnique({
+            where: { id: purchase.directStreamId },
+            select: {
+              scheduledStartAt: true,
+              events: { where: { status: 'active' }, select: { scheduledStartAt: true } },
+            },
+          });
+          if (stream) {
+            accessUntil = directStreamAccessUntil(new Date(), [
+              stream.scheduledStartAt,
+              ...stream.events.map((e) => e.scheduledStartAt),
+            ]);
+          }
+        }
+
         await fulfillment.fulfillPaidPurchase({
           purchase,
           paymentId,
           split: { platformFeeCents, processorFeeCents, ownerNetCents },
           viewerEmail: viewer?.email,
+          accessUntil,
         });
       }
 
@@ -210,7 +247,9 @@ router.post('/marketplace', (req, res, next) => {
 
       // The seller can no longer take charges: the coach is not payment-ready,
       // so viewers see "Payments unavailable" instead of a checkout that fails.
-      const sellerBlocked = event.type === 'seller.updated' && event.seller?.chargesEnabled === false;
+      const sellerBlocked =
+        event.type === 'seller.disconnected' ||
+        (event.type === 'seller.updated' && event.seller?.chargesEnabled === false);
       if (sellerBlocked) {
         const sellerKey = event.seller?.key || (req.headers['x-connect-seller-key'] as string | undefined);
         if (sellerKey) {

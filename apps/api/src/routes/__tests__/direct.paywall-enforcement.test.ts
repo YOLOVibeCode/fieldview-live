@@ -19,7 +19,7 @@ vi.mock('../../lib/prisma', () => ({
     prisma: {
     directStream: { findUnique: vi.fn() },
     directStreamEvent: { findUnique: vi.fn() },
-    viewerIdentity: { findUnique: vi.fn() },
+    viewerIdentity: { findUnique: vi.fn(), findMany: vi.fn() },
     entitlement: { findFirst: vi.fn(), findUnique: vi.fn() },
     ownerAccount: { findUnique: vi.fn() },
   },
@@ -66,6 +66,7 @@ function app(): Express {
 const dsFindUnique = prisma.directStream.findUnique as unknown as ReturnType<typeof vi.fn>;
 const eventFindUnique = prisma.directStreamEvent.findUnique as unknown as ReturnType<typeof vi.fn>;
 const viewerFindUnique = prisma.viewerIdentity.findUnique as unknown as ReturnType<typeof vi.fn>;
+const viewerFindMany = prisma.viewerIdentity.findMany as unknown as ReturnType<typeof vi.fn>;
 const entFindFirst = prisma.entitlement.findFirst as unknown as ReturnType<typeof vi.fn>;
 const entFindUnique = prisma.entitlement.findUnique as unknown as ReturnType<typeof vi.fn>;
 const ownerFindUnique = prisma.ownerAccount.findUnique as unknown as ReturnType<typeof vi.fn>;
@@ -273,7 +274,7 @@ describe('GET /api/direct/:slug (legacy) — no paywall bypass', () => {
 describe('POST /api/direct/:slug/access-link — email a buyer their watch link', () => {
   it('emails the watch link with the access token to a buyer', async () => {
     dsFindUnique.mockResolvedValue(paywalledStream());
-    viewerFindUnique.mockResolvedValue({ id: 'viewer-1' });
+    viewerFindMany.mockResolvedValue([{ id: 'viewer-1' }]);
     entFindFirst.mockResolvedValue({ tokenId: 'tok-1' });
 
     const res = await request(app())
@@ -281,7 +282,16 @@ describe('POST /api/direct/:slug/access-link — email a buyer their watch link'
       .send({ email: 'Buyer@Example.com' });
 
     expect(res.status).toBe(202);
-    expect(viewerFindUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { email: 'buyer@example.com' } }));
+    // Checkout stores the email as typed ("Jane@…" from a phone keyboard), so the
+    // lookup must ignore case or a paying parent never gets their link.
+    expect(viewerFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { email: { equals: 'buyer@example.com', mode: 'insensitive' } } }),
+    );
+    expect(entFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ purchase: { viewerId: { in: ['viewer-1'] }, directStreamId: 'ds-paid' } }),
+      }),
+    );
     expect(sendEmail).toHaveBeenCalledTimes(1);
     const [mail] = sendEmail.mock.calls[0] as [{ to: string; text: string }];
     expect(mail.to).toBe('buyer@example.com');
@@ -291,7 +301,7 @@ describe('POST /api/direct/:slug/access-link — email a buyer their watch link'
 
   it('answers the same way and sends nothing when the email has not paid', async () => {
     dsFindUnique.mockResolvedValue(paywalledStream());
-    viewerFindUnique.mockResolvedValue(null);
+    viewerFindMany.mockResolvedValue([]);
 
     const res = await request(app())
       .post('/api/direct/paid-stream/access-link')

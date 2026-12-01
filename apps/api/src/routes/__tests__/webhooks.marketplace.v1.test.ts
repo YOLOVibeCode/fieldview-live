@@ -12,8 +12,13 @@ const ownerUpdate = vi.fn();
 const entitlementGetByPurchaseId = vi.fn();
 const entitlementUpdate = vi.fn();
 
+const directStreamFindUnique = vi.fn();
+
 vi.mock('../../lib/prisma', () => ({
-  prisma: { viewerIdentity: { findUnique: vi.fn().mockResolvedValue({ email: 'viewer@example.com' }) } },
+  prisma: {
+    viewerIdentity: { findUnique: vi.fn().mockResolvedValue({ email: 'viewer@example.com' }) },
+    directStream: { findUnique: (...args: unknown[]) => directStreamFindUnique(...args) },
+  },
 }));
 
 vi.mock('../../repositories/implementations/PurchaseRepository', () => ({
@@ -197,5 +202,51 @@ describe('POST /api/webhooks/marketplace (event v1)', () => {
     const res = await send(v1('marketplace.purchase.paid'), 'wrong');
     expect(res.status).toBe(401);
     expect(fulfillPaidPurchase).not.toHaveBeenCalled();
+  });
+
+  // The relay sends checkout.completed for a one-time purchase only when Stripe has
+  // not collected the money yet (payment_status !== 'paid', e.g. bank debit). The
+  // money is confirmed later by purchase.paid; unlocking now gives the game away.
+  it('does not unlock on marketplace.checkout.completed (payment still pending)', async () => {
+    getById.mockResolvedValue({ id: 'purchase_1', status: 'created', amountCents: 500, viewerId: 'v1' });
+    const res = await send(v1('marketplace.checkout.completed'));
+    expect(res.status).toBe(200);
+    expect(fulfillPaidPurchase).not.toHaveBeenCalled();
+  });
+
+  // An abandoned Stripe session expires and marks the purchase failed; if the parent
+  // paid on another session for the same purchase, that money must still unlock.
+  it('fulfills a paid event for a purchase that an expired session marked failed', async () => {
+    getById.mockResolvedValue({ id: 'purchase_1', status: 'failed', amountCents: 500, viewerId: 'v1' });
+    const res = await send(v1('marketplace.purchase.paid'));
+    expect(res.status).toBe(200);
+    expect(fulfillPaidPurchase).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a parent who bought days ahead unlocked through the scheduled game', async () => {
+    const gameStart = new Date(Date.now() + 72 * 60 * 60 * 1000);
+    getById.mockResolvedValue({
+      id: 'purchase_1',
+      status: 'created',
+      amountCents: 500,
+      viewerId: 'v1',
+      directStreamId: 'ds_1',
+    });
+    directStreamFindUnique.mockResolvedValue({ scheduledStartAt: null, events: [{ scheduledStartAt: gameStart }] });
+    await send(v1('marketplace.purchase.paid'));
+    const [input] = fulfillPaidPurchase.mock.calls[0] as [{ accessUntil?: Date }];
+    expect(input.accessUntil?.getTime()).toBe(gameStart.getTime() + 6 * 60 * 60 * 1000);
+  });
+
+  it('marks the coach not ready when their seller disconnects', async () => {
+    ownerFindById.mockResolvedValue({ id: 'owner_1', paymentsConnectedAt: new Date() });
+    const res = await send(
+      v1('seller.disconnected', {
+        buyer: null,
+        seller: { ref: 'sel_1', key: 'owner_1', status: 'disconnected', chargesEnabled: false, payoutsEnabled: false, requirementsDue: [] },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(ownerUpdate).toHaveBeenCalledWith('owner_1', { paymentsConnectedAt: null });
   });
 });
