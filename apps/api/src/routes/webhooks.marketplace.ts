@@ -7,13 +7,14 @@ import express, { type Router } from 'express';
 import { directStreamAccessUntil } from '../lib/direct-access-window';
 import { logger } from '../lib/logger';
 import { prisma } from '../lib/prisma';
-import { verifyMarketplaceWebhookSignatures } from '../lib/marketplace';
+import { getMarketplaceConfig, verifyMarketplaceWebhookSignatures } from '../lib/marketplace';
 import { getEmailProvider } from '../lib/email';
 import { LedgerRepository } from '../repositories/implementations/LedgerRepository';
 import { OwnerAccountRepository } from '../repositories/implementations/OwnerAccountRepository';
 import { EntitlementRepository } from '../repositories/implementations/EntitlementRepository';
 import { PurchaseRepository } from '../repositories/implementations/PurchaseRepository';
 import { LedgerService } from '../services/LedgerService';
+import { MarketplaceStoreService, type IMarketplaceStorePayments } from '../services/MarketplaceStoreService';
 import { PurchaseFulfillmentService } from '../services/PurchaseFulfillmentService';
 import { ReceiptService } from '../services/ReceiptService';
 import { calculateMarketplaceSplit } from '../utils/feeCalculator';
@@ -68,6 +69,24 @@ function getFulfillment(): PurchaseFulfillmentService {
 export function setPurchaseFulfillmentService(service: PurchaseFulfillmentService): void {
   fulfillmentInstance = service;
 }
+
+type MarketplaceRefunder = Pick<IMarketplaceStorePayments, 'refund'>;
+let refunderInstance: MarketplaceRefunder | null = null;
+
+function getRefunder(): MarketplaceRefunder {
+  if (!refunderInstance) {
+    refunderInstance = new MarketplaceStoreService(getMarketplaceConfig());
+  }
+  return refunderInstance;
+}
+
+export function setMarketplaceRefunder(refunder: MarketplaceRefunder): void {
+  refunderInstance = refunder;
+}
+
+// Statuses in which the parent already has what they paid for, so another
+// payment for the same purchase is a double charge to give back.
+const ALREADY_PAID_STATUSES = new Set(['paid', 'partially_refunded']);
 
 function paymentIdFromEvent(event: MarketplaceWebhookEvent): string | undefined {
   const data = event.data;
@@ -141,16 +160,31 @@ router.post('/marketplace', (req, res, next) => {
         if (!FULFILLABLE_STATUSES.has(purchase.status)) {
           if (purchase.paymentProviderPaymentId && purchase.paymentProviderPaymentId !== paymentId) {
             // The parent paid twice for one purchase (e.g. Pay, back, Pay). Access is
-            // already granted; the second charge needs a refund from the coach's account.
-            logger.error(
-              {
-                purchaseId: purchase.id,
-                firstPaymentId: purchase.paymentProviderPaymentId,
-                secondPaymentId: paymentId,
-                amountCents: purchase.amountCents,
-              },
-              'DUPLICATE_CHARGE: second payment for an already-paid purchase; refund the second payment',
-            );
+            // already granted by the first payment, so give the second one back.
+            const detail = {
+              purchaseId: purchase.id,
+              firstPaymentId: purchase.paymentProviderPaymentId,
+              secondPaymentId: paymentId,
+              amountCents: event.money?.amountCents ?? purchase.amountCents,
+            };
+            const sellerKey = event.seller?.key || (req.headers['x-connect-seller-key'] as string | undefined);
+            if (ALREADY_PAID_STATUSES.has(purchase.status) && sellerKey) {
+              try {
+                await getRefunder().refund({
+                  sellerKey,
+                  paymentId,
+                  amountCents: detail.amountCents,
+                  // Keyed by the payment, so a redelivered event never refunds twice.
+                  refundId: `dup-${paymentId}`,
+                  reason: 'duplicate',
+                });
+                logger.warn(detail, 'DUPLICATE_CHARGE refunded: second payment for an already-paid purchase');
+              } catch (refundError) {
+                logger.error({ ...detail, refundError }, 'DUPLICATE_CHARGE: automatic refund failed; refund the second payment by hand');
+              }
+            } else {
+              logger.error(detail, 'DUPLICATE_CHARGE: second payment for a purchase; refund the second payment by hand');
+            }
           }
           return res.status(200).json({ received: true });
         }

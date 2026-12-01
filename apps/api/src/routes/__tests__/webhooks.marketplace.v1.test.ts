@@ -37,10 +37,15 @@ vi.mock('../../repositories/implementations/EntitlementRepository', () => ({
 }));
 
 import type { PurchaseFulfillmentService } from '../../services/PurchaseFulfillmentService';
-import { createMarketplaceWebhookRouter, setPurchaseFulfillmentService } from '../webhooks.marketplace';
+import {
+  createMarketplaceWebhookRouter,
+  setMarketplaceRefunder,
+  setPurchaseFulfillmentService,
+} from '../webhooks.marketplace';
 
 const CALLBACK = 'http://127.0.0.1/api/webhooks/marketplace';
 const fulfillPaidPurchase = vi.fn().mockResolvedValue({});
+const storeRefund = vi.fn().mockResolvedValue(undefined);
 
 function app() {
   const a = express();
@@ -98,6 +103,8 @@ describe('POST /api/webhooks/marketplace (event v1)', () => {
     entitlementUpdate.mockReset();
     fulfillPaidPurchase.mockClear();
     setPurchaseFulfillmentService({ fulfillPaidPurchase } as unknown as PurchaseFulfillmentService);
+    storeRefund.mockClear();
+    setMarketplaceRefunder({ refund: storeRefund });
   });
 
   afterEach(() => {
@@ -236,6 +243,38 @@ describe('POST /api/webhooks/marketplace (event v1)', () => {
     await send(v1('marketplace.purchase.paid'));
     const [input] = fulfillPaidPurchase.mock.calls[0] as [{ accessUntil?: Date }];
     expect(input.accessUntil?.getTime()).toBe(gameStart.getTime() + 6 * 60 * 60 * 1000);
+  });
+
+  // Pay, back, Pay can create two Stripe sessions for one purchase. The parent
+  // already has access from the first payment, so the second is given back.
+  it('refunds a second payment for an already-paid purchase', async () => {
+    getById.mockResolvedValue({
+      id: 'purchase_1',
+      status: 'paid',
+      amountCents: 500,
+      viewerId: 'v1',
+      paymentProviderPaymentId: 'pay_first',
+    });
+    const res = await send(v1('marketplace.purchase.paid', {
+      refs: { orderId: 'ord_2', paymentId: 'pay_second', subscriptionId: null, refundId: null, disputeId: null },
+    }));
+    expect(res.status).toBe(200);
+    expect(fulfillPaidPurchase).not.toHaveBeenCalled();
+    expect(storeRefund).toHaveBeenCalledWith(
+      expect.objectContaining({ sellerKey: 'owner_1', paymentId: 'pay_second', amountCents: 500, refundId: 'dup-pay_second' }),
+    );
+  });
+
+  it('does not refund a repeat of the same payment', async () => {
+    getById.mockResolvedValue({
+      id: 'purchase_1',
+      status: 'paid',
+      amountCents: 500,
+      viewerId: 'v1',
+      paymentProviderPaymentId: 'pay_1',
+    });
+    await send(v1('marketplace.purchase.paid'));
+    expect(storeRefund).not.toHaveBeenCalled();
   });
 
   it('marks the coach not ready when their seller disconnects', async () => {
