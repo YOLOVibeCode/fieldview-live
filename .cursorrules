@@ -17,7 +17,7 @@ Default: `ROLE: engineer STRICT=true` (read-only unless approved)
 
 ## 💳 PAYMENT & COMMS ARCHITECTURE — DECIDED DIRECTION
 
-> **Status: DECIDED. Relay Connect Hub shipped (2026-07-19).** Migrate FieldView off the in-repo Square "Model A" to the relay Connect Hub — see `docs/RELAY-CONNECT-HUB-MIGRATION.md`. Do NOT extend Model A. Go-live gated on attorney ToS/Recipient-Agreement review + first real coach.
+> **Status: DECIDED. Relay Connect Hub shipped (2026-07-19).** Migrate FieldView off the in-repo Square "Model A" to the relay Connect Hub — see `docs/RELAY-CONNECT-HUB-MIGRATION.md`. Do NOT extend Model A. Superseded: payments now run through the Noctusoft store marketplace (see CLAUDE.md). Paid games are open to real coaches (owner decision 2026-11-30); attorney review is not a gate.
 
 **Backbone = Noctusoft Relay** (`docs.api.noctusoft.com`). ALL Square, Twilio, SendGrid, and Google traffic routes through the relay via drop-in base-URL swap. The relay injects vendor credentials server-side — **this repo must hold NO Square / Twilio / SendGrid / Google secrets.**
 
