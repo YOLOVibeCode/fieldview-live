@@ -51,4 +51,35 @@ describe('CoachLiveStreamOffer', () => {
 
     await waitFor(() => expect(screen.getByTestId('link-connect-veo')).toHaveAttribute('href', '/owners/camera-sources'));
   });
+
+  it('lets the coach grab the default test stream when no camera is live', async () => {
+    respond({
+      streams: [
+        {
+          provider: 'test',
+          providerName: 'Test stream',
+          title: 'Default test stream',
+          streamUrl: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+          startedAt: null,
+        },
+      ],
+      sources: [],
+    });
+    respond({ success: true });
+    const onAttached = vi.fn();
+
+    render(
+      <CoachLiveStreamOffer slug="stingquinn/20261122-fc-storm" adminToken="jwt" onAttached={onAttached} />
+    );
+
+    await waitFor(() => expect(screen.getByTestId('list-coach-live-streams')).toBeInTheDocument());
+    expect(screen.getByText(/Test stream is live: Default test stream/)).toBeInTheDocument();
+    expect(screen.getByTestId('link-connect-veo')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use this stream' }));
+
+    await waitFor(() =>
+      expect(onAttached).toHaveBeenCalledWith('https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8')
+    );
+  });
 });
