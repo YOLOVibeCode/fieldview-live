@@ -95,6 +95,30 @@ describe('FindLiveStreamButton', () => {
     expect(screen.getByTestId('btn-use-live-stream-https://stream.mux.com/LIVE2.m3u8')).not.toHaveTextContent('started');
   });
 
+  it('takes the default test stream when nothing is live', async () => {
+    respond({
+      streams: [
+        {
+          provider: 'test',
+          providerName: 'Test stream',
+          title: 'Default test stream',
+          streamUrl: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+          startedAt: null,
+        },
+      ],
+      sources: [],
+    });
+    respond({ success: true });
+    const { onPick } = renderButton();
+
+    fireEvent.click(screen.getByTestId('btn-find-live-stream'));
+
+    await waitFor(() =>
+      expect(onPick).toHaveBeenCalledWith('https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8')
+    );
+    expect(screen.getByTestId('live-stream-picked')).toHaveTextContent('Default test stream');
+  });
+
   it('says so when nothing is live', async () => {
     respond({ streams: [], sources: [VEO_OK] });
     const { onPick } = renderButton();
