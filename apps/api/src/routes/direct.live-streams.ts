@@ -8,7 +8,9 @@
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
 
+import { defaultTestLiveStream } from '../lib/defaultTestStream';
 import { parseDirectKey } from '../lib/direct-slug';
+import { type ServerEnv, resolveServerEnv } from '../lib/env';
 import { BadRequestError, NotFoundError } from '../lib/errors';
 import { prisma } from '../lib/prisma';
 import { validateAdminToken } from '../middleware/admin-jwt';
@@ -17,10 +19,12 @@ import { liveStreamFinder, type ILiveStreamFinder } from '../modules/camera-sour
 
 export interface DirectLiveStreamsRouterDeps {
   finder?: ILiveStreamFinder;
+  env?: ServerEnv;
 }
 
 export function createDirectLiveStreamsRouter(deps: DirectLiveStreamsRouterDeps = {}): Router {
   const finder = deps.finder ?? liveStreamFinder;
+  const env = deps.env ?? resolveServerEnv();
   const router = Router();
 
   router.get(
@@ -47,14 +51,19 @@ export function createDirectLiveStreamsRouter(deps: DirectLiveStreamsRouterDeps 
           const found = await finder.findForOwner(stream.ownerAccountId);
           const providerNames = new Map(found.sources.map((s) => [s.provider, s.displayName]));
 
+          const streams = found.streams.map((s) => ({
+            provider: s.provider,
+            providerName: providerNames.get(s.provider) ?? s.provider,
+            title: s.title,
+            streamUrl: s.streamUrl,
+            startedAt: s.startedAt ? s.startedAt.toISOString() : null,
+          }));
+          // Only when nothing is live — so a real Veo still auto-picks in the admin UI.
+          const fallback = streams.length === 0 ? defaultTestLiveStream(env) : null;
+          if (fallback) streams.push(fallback);
+
           res.json({
-            streams: found.streams.map((s) => ({
-              provider: s.provider,
-              providerName: providerNames.get(s.provider) ?? s.provider,
-              title: s.title,
-              streamUrl: s.streamUrl,
-              startedAt: s.startedAt ? s.startedAt.toISOString() : null,
-            })),
+            streams,
             sources: found.sources,
           });
         } catch (error) {

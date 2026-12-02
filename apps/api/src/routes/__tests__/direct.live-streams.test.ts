@@ -2,7 +2,9 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DEFAULT_TEST_STREAM_URL } from '../../lib/defaultTestStream';
 import { rewriteHierarchicalDirectPath } from '../../lib/direct-slug';
+import type { ServerEnv } from '../../lib/env';
 import { AppError, formatErrorResponse } from '../../lib/errors';
 import { prisma } from '../../lib/prisma';
 import type { OwnerLiveStreams } from '../../modules/camera-sources/interfaces';
@@ -19,11 +21,11 @@ vi.mock('../../lib/prisma', () => ({
 const dsFindUnique = prisma.directStream.findUnique as unknown as ReturnType<typeof vi.fn>;
 const findForOwner = vi.fn<[string], Promise<OwnerLiveStreams>>();
 
-function app(): Express {
+function app(env: ServerEnv = 'dev'): Express {
   const a = express();
   a.use(express.json());
   a.use('/api/direct', rewriteHierarchicalDirectPath);
-  a.use('/api/direct', createDirectLiveStreamsRouter({ finder: { findForOwner } }));
+  a.use('/api/direct', createDirectLiveStreamsRouter({ finder: { findForOwner }, env }));
   a.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof AppError) {
       return res.status(err.statusCode).json(formatErrorResponse(err));
@@ -32,6 +34,14 @@ function app(): Express {
   });
   return a;
 }
+
+const TEST_STREAM = {
+  provider: 'test',
+  providerName: 'Test stream',
+  title: 'Default test stream',
+  streamUrl: DEFAULT_TEST_STREAM_URL,
+  startedAt: null,
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -95,13 +105,29 @@ describe('GET /api/direct/:slug/live-streams', () => {
     expect(dsFindUnique).toHaveBeenCalledWith({ where: { slug: 'diablos' }, select: { ownerAccountId: true } });
   });
 
-  it('returns empty lists when the owner has connected no camera source', async () => {
+  it('offers the default test stream when nothing is live so a coach without a camera can still demo', async () => {
     findForOwner.mockResolvedValue({ streams: [], sources: [] });
 
     const res = await request(app()).get('/api/direct/diablos/live-streams');
 
     expect(res.status).toBe(200);
+    expect(res.body).toEqual({ streams: [TEST_STREAM], sources: [] });
+  });
+
+  it('does not offer the default test stream on production', async () => {
+    findForOwner.mockResolvedValue({ streams: [], sources: [] });
+
+    const res = await request(app('production')).get('/api/direct/diablos/live-streams');
+
+    expect(res.status).toBe(200);
     expect(res.body).toEqual({ streams: [], sources: [] });
+  });
+
+  it('does not append the test stream when a camera is already live', async () => {
+    const res = await request(app()).get('/api/direct/diablos/live-streams');
+
+    expect(res.body.streams).toHaveLength(1);
+    expect(res.body.streams[0].provider).toBe('veo');
   });
 
   it('passes a needs_reconnect source through so the admin can be told', async () => {

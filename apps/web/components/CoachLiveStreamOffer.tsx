@@ -88,7 +88,8 @@ export function CoachLiveStreamOffer({ slug, adminToken, onAttached }: CoachLive
     }
   }
 
-  const noProvider = streams !== null && sources.length === 0;
+  const reports = sources ?? [];
+  const noProvider = streams !== null && reports.length === 0;
 
   return (
     <div className="mt-4 text-left space-y-2" data-testid="card-coach-live-stream">
@@ -108,11 +109,12 @@ export function CoachLiveStreamOffer({ slug, adminToken, onAttached }: CoachLive
           <Link href="/owners/camera-sources" className="underline" data-testid="link-connect-veo">
             Connect Veo
           </Link>
+          {streams && streams.length > 0 ? ' Or grab the test stream below.' : ''}
         </p>
       )}
-      {streams && streams.length === 0 && sources.length > 0 && (
+      {streams && streams.length === 0 && reports.length > 0 && (
         <p className="text-xs text-gray-400" data-testid="empty-coach-live-stream">
-          Nothing is live on {sources.map((s) => s.displayName).join(', ')} right now.
+          Nothing is live on {reports.map((s) => s.displayName).join(', ')} right now.
         </p>
       )}
       {streams && streams.length > 0 && (
