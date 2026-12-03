@@ -240,6 +240,61 @@ describe('MarketplaceStoreService (relay Connect Hub contract)', () => {
       expect(q.get('sig')).toBe(crypto.createHmac('sha256', SECRET).update(mac).digest('hex'));
     });
 
+    // The relay keys the Stripe session on `buy:<nonce>`, so a repeat Pay click
+    // with the same link reopens the same session instead of opening a second one.
+    describe('one Stripe session per purchase (Pay → back → Pay)', () => {
+      const createdAt = new Date('2026-12-02T18:00:00Z');
+
+      it('mints the identical link for the same purchase, minutes apart', async () => {
+        const relay = fakeRelay({});
+        vi.useFakeTimers();
+        try {
+          vi.setSystemTime(new Date('2026-12-02T18:01:00Z'));
+          const first = await service(relay.fetchFn).createCheckout({ ...input, purchaseCreatedAt: createdAt });
+          vi.setSystemTime(new Date('2026-12-02T18:09:30Z'));
+          const second = await service(relay.fetchFn).createCheckout({ ...input, purchaseCreatedAt: createdAt });
+          expect(second.checkoutUrl).toBe(first.checkoutUrl);
+          expect(second.checkoutId).toBe(first.checkoutId);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('expires the link a day after the purchase was created, not a day after the click', async () => {
+        const relay = fakeRelay({});
+        const result = await service(relay.fetchFn).createCheckout({ ...input, purchaseCreatedAt: createdAt });
+        const exp = Number(new URL(result.checkoutUrl).searchParams.get('exp'));
+        expect(exp).toBe(Math.floor(createdAt.getTime() / 1000) + 24 * 60 * 60);
+      });
+
+      it('falls back to a fresh day-long link for a purchase whose stable link is about to expire', async () => {
+        const relay = fakeRelay({});
+        vi.useFakeTimers();
+        try {
+          const now = new Date(createdAt.getTime() + 23.5 * 60 * 60 * 1000);
+          vi.setSystemTime(now);
+          const result = await service(relay.fetchFn).createCheckout({ ...input, purchaseCreatedAt: createdAt });
+          const exp = Number(new URL(result.checkoutUrl).searchParams.get('exp'));
+          expect(exp).toBe(Math.floor(now.getTime() / 1000) + 24 * 60 * 60);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('uses a different nonce when the return address differs (Stripe refuses a reused key with new parameters)', async () => {
+        const relay = fakeRelay({});
+        const a = await service(relay.fetchFn).createCheckout({ ...input, purchaseCreatedAt: createdAt });
+        const b = await service(relay.fetchFn).createCheckout({
+          ...input,
+          purchaseCreatedAt: createdAt,
+          successUrl: 'https://fieldview.live/direct/x?payment=success',
+        });
+        expect(new URL(b.checkoutUrl).searchParams.get('nonce')).not.toBe(
+          new URL(a.checkoutUrl).searchParams.get('nonce'),
+        );
+      });
+    });
+
     it('refuses a checkout without the buyer email (the relay refuses such links at the click)', async () => {
       const relay = fakeRelay({});
       await expect(service(relay.fetchFn).createCheckout({ ...input, buyerEmail: undefined })).rejects.toMatchObject({
