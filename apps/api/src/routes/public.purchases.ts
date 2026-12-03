@@ -156,6 +156,7 @@ function getHandlers(): PublicPurchaseHandlers {
           cancelUrl,
           buyerEmail: viewer.email,
           description: await describePurchase(purchase),
+          purchaseCreatedAt: purchase.createdAt,
         });
 
         if (session.paymentId) {
