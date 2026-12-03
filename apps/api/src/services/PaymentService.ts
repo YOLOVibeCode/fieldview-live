@@ -31,6 +31,9 @@ import type { CouponService } from './CouponService';
 
 const APP_URL = process.env.APP_URL || 'https://fieldview.live';
 
+/** How long an unpaid DirectStream purchase is reused for the same viewer (its buy link lives 24h). */
+const OPEN_PURCHASE_REUSE_MS = 23 * 60 * 60 * 1000;
+
 export class PaymentService implements IPaymentReader, IPaymentWriter {
   private ledgerService: LedgerService;
   private receiptService: ReceiptService;
@@ -339,8 +342,23 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
       }
     }
 
+    // A parent who re-submits the paywall form (Pay → back → Pay) keeps the same
+    // purchase, so the buy link — and the Stripe session behind it — stays the same.
+    // Younger than the link's 24h life, with an hour to spare to finish paying.
+    const openPurchase = await prisma.purchase.findFirst({
+      where: {
+        directStreamId: stream.id,
+        viewerId: viewer.id,
+        status: 'created',
+        amountCents: stream.priceInCents,
+        recipientOwnerAccountId,
+        createdAt: { gt: new Date(Date.now() - OPEN_PURCHASE_REUSE_MS) },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
     // Create purchase record for DirectStream paywall
-    const purchase = await this.purchaseWriter.create({
+    const purchase = openPurchase ?? await this.purchaseWriter.create({
       directStreamId: stream.id,  // 🆕 Link to DirectStream
       viewerId: viewer.id,
       amountCents: stream.priceInCents,
@@ -356,6 +374,7 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
 
     logger.info({
       purchaseId: purchase.id,
+      reused: Boolean(openPurchase),
       directStreamSlug,
       viewerEmail,
       amountCents: stream.priceInCents,

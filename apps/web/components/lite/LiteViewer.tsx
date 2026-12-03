@@ -16,7 +16,12 @@ import { useViewerIdentity } from '@/hooks/useViewerIdentity';
 import { useScoreboardData } from '@/hooks/useScoreboardData';
 import { useGameChatV2 } from '@/hooks/useGameChatV2';
 import { useViewerCount } from '@/hooks/useViewerCount';
-import { usePaywall } from '@/hooks/usePaywall';
+import {
+  accessHeaders,
+  captureAccessToken,
+  clearAccessToken,
+  parentSlugFromBootstrapUrl,
+} from '@/lib/paywall-access';
 import { useViewportFullscreen } from '@/hooks/useViewportFullscreen';
 import { LiteVideoPlayer, type LiteStreamStatus } from './LiteVideoPlayer';
 import {
@@ -39,6 +44,8 @@ export interface LiteBootstrap {
   paywallEnabled?: boolean;
   priceInCents?: number;
   paywallMessage?: string | null;
+  /** False when the server accepted the access token (or the paywall is off). */
+  streamLocked?: boolean;
   allowViewerScoreEdit?: boolean;
   allowAnonymousChat?: boolean;
   streamProvider?: string | null;
@@ -65,9 +72,17 @@ export function LiteViewer({ config }: { config: LiteViewerConfig }) {
   // --- Bootstrap -----------------------------------------------------------
   useEffect(() => {
     let cancelled = false;
-    apiRequest<LiteBootstrap>(config.bootstrapUrl, { retries: 1 })
+    // Proof of payment from the watch link (?access=) or an earlier visit. The
+    // server decides: without a token it accepts, the stream URL comes back null.
+    const parentSlug = parentSlugFromBootstrapUrl(config.bootstrapUrl);
+    const accessToken = captureAccessToken(parentSlug);
+    apiRequest<LiteBootstrap>(config.bootstrapUrl, { retries: 1, headers: accessHeaders(accessToken) })
       .then((data) => {
-        if (!cancelled) setBootstrap(data);
+        if (cancelled) return;
+        if (accessToken && data.paywallEnabled && data.streamLocked !== false) {
+          clearAccessToken(parentSlug); // refunded or revoked
+        }
+        setBootstrap(data);
       })
       .catch((err) => {
         if (!cancelled) {
@@ -128,10 +143,13 @@ export function LiteViewer({ config }: { config: LiteViewerConfig }) {
   }, [bootstrap, viewer.isUnlocked]);
 
   // --- Paywall -------------------------------------------------------------
-  const paywall = usePaywall({
-    slug: slug ?? '',
-    enabled: !!bootstrap?.paywallEnabled,
-  });
+  // Locked until the server says otherwise; paying happens on the full game page.
+  const paywall = {
+    isBlocked: !!bootstrap?.paywallEnabled && bootstrap.streamLocked !== false,
+    priceInCents: bootstrap?.priceInCents ?? 0,
+    customMessage: bootstrap?.paywallMessage ?? null,
+    payHref: `/direct/${decodeURIComponent(config.bootstrapUrl.match(/\/direct\/([^/?#]+)\/bootstrap/)?.[1] ?? '')}`,
+  };
 
   // --- Data hooks ----------------------------------------------------------
   const scoreboard = useScoreboardData({
@@ -226,7 +244,7 @@ export function LiteViewer({ config }: { config: LiteViewerConfig }) {
           <LitePaywallGate
             priceInCents={paywall.priceInCents}
             message={paywall.customMessage}
-            onUnlock={paywall.openPaywall}
+            payHref={paywall.payHref}
           />
         )}
       </div>

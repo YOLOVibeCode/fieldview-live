@@ -8,6 +8,7 @@
 import express, { type Router, type NextFunction } from 'express';
 import { z } from 'zod';
 
+import { formatAdminPurchase } from '../lib/admin-purchase-view';
 import { NotFoundError, BadRequestError, UnauthorizedError } from '../lib/errors';
 import { prisma } from '../lib/prisma';
 import { requireAdminAuth } from '../middleware/adminAuth';
@@ -387,6 +388,9 @@ router.get('/purchases', requireAdminAuth, auditLog({ actionType: 'view_purchase
               },
             },
             viewer: true,
+            directStream: {
+              select: { id: true, slug: true, title: true, ownerAccount: { select: { contactEmail: true } } },
+            },
           },
           orderBy: { createdAt: 'desc' },
           take: query.limit,
@@ -396,53 +400,7 @@ router.get('/purchases', requireAdminAuth, auditLog({ actionType: 'view_purchase
       ]);
       
       // Format response with breakdown
-      const formatted = purchases.map((p: any) => {
-        // Determine recipient identity
-        let recipientIdentity: string | null = null;
-        if (p.recipientType === 'personal' && p.game?.ownerAccount) {
-          recipientIdentity = p.game.ownerAccount.contactEmail;
-        } else if (p.recipientType === 'organization') {
-          if (p.channel?.organization) {
-            recipientIdentity = `${p.channel.organization.name} (${p.channel.organization.shortName})`;
-          } else if (p.event?.organization) {
-            recipientIdentity = `${p.event.organization.name} (${p.event.organization.shortName})`;
-          }
-        }
-        
-        return {
-          id: p.id,
-          createdAt: p.createdAt,
-          paidAt: p.paidAt,
-          status: p.status,
-          gross: p.amountCents,
-          processorFee: p.processorFeeCents,
-          platformFee: p.platformFeeCents,
-          net: p.ownerNetCents,
-          recipientType: p.recipientType,
-          recipientIdentity,
-          recipientOwnerAccountId: p.recipientOwnerAccountId,
-          recipientOrganizationId: p.recipientOrganizationId,
-          viewer: {
-            email: p.viewer.email,
-            phoneE164: p.viewer.phoneE164,
-          },
-          game: p.game ? {
-            id: p.game.id,
-            title: p.game.title,
-          } : null,
-          channel: p.channel ? {
-            id: p.channel.id,
-            teamSlug: p.channel.teamSlug,
-            displayName: p.channel.displayName,
-            orgShortName: p.channel.organization.shortName,
-          } : null,
-          event: p.event ? {
-            id: p.event.id,
-            canonicalPath: p.event.canonicalPath,
-            orgShortName: p.event.organization.shortName,
-          } : null,
-        };
-      });
+      const formatted = purchases.map((p) => formatAdminPurchase(p));
       
       res.json({
         purchases: formatted,

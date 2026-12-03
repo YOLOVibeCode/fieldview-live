@@ -442,9 +442,11 @@ export interface AdminPurchaseListItem {
   recipientType: string;
   recipientIdentity: string;
   viewer: { email: string; phoneE164?: string };
-  game: { id: string; title: string };
+  game: { id: string; title: string } | null;
   channel?: { id: string; teamSlug: string; displayName: string; orgShortName: string } | null;
-  event?: { id: string } | null;
+  event?: { id: string; canonicalPath?: string } | null;
+  /** Paid games: the DirectStream the parent bought access to. */
+  directStream?: { id: string; slug: string; title: string } | null;
 }
 
 export interface AdminPurchasesListResponse {

@@ -9,6 +9,8 @@
  * product's Connect key and never touch the relay until the viewer clicks.
  */
 
+import crypto from 'crypto';
+
 import { createStoreClient, signConnectBuyLink, StoreError } from '@noctusoft/store-client';
 import type { SellerClient, StoreClient } from '@noctusoft/store-client';
 
@@ -58,6 +60,12 @@ export interface MarketplaceCheckoutInput {
   buyerEmail?: string;
   /** What the viewer sees they pay for on the hosted page (up to 120 characters). */
   description?: string;
+  /**
+   * When the purchase was created. Given, the link is the same on every click
+   * (fixed nonce and expiry), so the relay reopens one Stripe session instead of
+   * minting a second one when a parent clicks Pay again.
+   */
+  purchaseCreatedAt?: Date;
 }
 
 export interface MarketplaceCheckoutResult {
@@ -85,6 +93,30 @@ export interface IMarketplaceStorePayments {
 type FetchFn = typeof globalThis.fetch;
 
 const BUY_LINK_TTL_SECONDS = 24 * 60 * 60;
+/** A stable link with less life left than this is replaced by a fresh one. */
+const STABLE_LINK_MIN_LIFE_SECONDS = 60 * 60;
+
+/**
+ * The relay keys the Stripe Checkout session on `buy:<nonce>` and Stripe returns
+ * the same session for a repeated key, so a link that is identical on every click
+ * charges a parent once. Stripe refuses a reused key with different parameters, so
+ * the nonce also covers what goes into the session (amount, email, return, description).
+ */
+function stableLinkLifetime(input: MarketplaceCheckoutInput): { exp: number; nonce: string } | { ttlSeconds: number } {
+  const exp = input.purchaseCreatedAt
+    ? Math.floor(input.purchaseCreatedAt.getTime() / 1000) + BUY_LINK_TTL_SECONDS
+    : 0;
+  // An old purchase (a bookmarked checkout page) gets a fresh link rather than one about to expire.
+  if (exp - Math.floor(Date.now() / 1000) < STABLE_LINK_MIN_LIFE_SECONDS) {
+    return { ttlSeconds: BUY_LINK_TTL_SECONDS };
+  }
+  const digest = crypto
+    .createHash('sha256')
+    .update([input.amountCents, input.currency, input.buyerEmail ?? '', input.successUrl, input.description ?? ''].join('|'))
+    .digest('hex')
+    .slice(0, 12);
+  return { exp, nonce: `${input.purchaseId}-${digest}` };
+}
 
 /** Seller states in which the relay takes no charge, whatever chargesEnabled says. */
 const NOT_SELLING = new Set(['pending', 'disconnected']);
@@ -228,7 +260,7 @@ export class MarketplaceStoreService implements IMarketplaceStoreOnboarding, IMa
       email: input.buyerEmail,
       returnUrl: input.successUrl,
       description: input.description,
-      ttlSeconds: BUY_LINK_TTL_SECONDS,
+      ...stableLinkLifetime(input),
       baseUrl: this.config.storeBaseUrl,
     });
     return { checkoutUrl: link.url, checkoutId: `buy:${link.payload.nonce}`, paymentId: null };

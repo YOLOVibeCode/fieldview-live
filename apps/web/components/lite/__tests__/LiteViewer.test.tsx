@@ -9,6 +9,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 
+// jsdom here has no usable localStorage; the access token is stored per stream.
+const store = new Map<string, string>();
+Object.defineProperty(globalThis, 'localStorage', {
+  configurable: true,
+  value: {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => void store.set(k, String(v)),
+    removeItem: (k: string) => void store.delete(k),
+    clear: () => store.clear(),
+  },
+});
+
 // --- Mocks ----------------------------------------------------------------
 const mockApiRequest = vi.fn();
 vi.mock('@/lib/api-client', () => ({
@@ -27,19 +39,6 @@ const viewerState = {
 };
 vi.mock('@/hooks/useViewerIdentity', () => ({
   useViewerIdentity: () => viewerState,
-}));
-
-const paywallState = {
-  isBlocked: false,
-  showPaywall: false,
-  priceInCents: 500,
-  customMessage: null as string | null,
-  openPaywall: vi.fn(),
-  closePaywall: vi.fn(),
-  markAsPaid: vi.fn(),
-};
-vi.mock('@/hooks/usePaywall', () => ({
-  usePaywall: () => paywallState,
 }));
 
 vi.mock('@/hooks/useScoreboardData', () => ({
@@ -125,7 +124,8 @@ function renderViewer() {
 describe('LiteViewer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    paywallState.isBlocked = false;
+    localStorage.clear();
+    window.history.replaceState(null, '', '/lite/litetest');
     mockApiRequest.mockResolvedValue(BOOTSTRAP);
   });
 
@@ -147,12 +147,50 @@ describe('LiteViewer', () => {
     expect(screen.getByTestId('lite-viewer-count')).toHaveTextContent('42');
   });
 
-  it('blocks content and hides overlays when paywalled', async () => {
-    paywallState.isBlocked = true;
+  it('blocks content and hides overlays when the server says the stream is locked', async () => {
+    mockApiRequest.mockResolvedValue({ ...BOOTSTRAP, paywallEnabled: true, priceInCents: 100, streamLocked: true, streamUrl: null });
     renderViewer();
     await waitFor(() => expect(screen.getByTestId('lite-paywall')).toBeInTheDocument());
+    expect(screen.getByTestId('lite-paywall')).toHaveTextContent('$1.00');
     expect(screen.queryByTestId('lite-scoreboard')).not.toBeInTheDocument();
     expect(screen.queryByTestId('lite-chat')).not.toBeInTheDocument();
+  });
+
+  it('sends the paid watch link token and plays when the server accepts it', async () => {
+    window.history.replaceState(null, '', '/lite/litetest?access=tok-paid');
+    mockApiRequest.mockResolvedValue({ ...BOOTSTRAP, paywallEnabled: true, priceInCents: 100, streamLocked: false });
+    renderViewer();
+    await waitFor(() => expect(screen.getByTestId('lite-scoreboard')).toBeInTheDocument());
+    expect(screen.queryByTestId('lite-paywall')).not.toBeInTheDocument();
+    expect(mockApiRequest).toHaveBeenCalledWith(
+      '/api/direct/litetest/bootstrap',
+      expect.objectContaining({ headers: { 'x-fieldview-access': 'tok-paid' } }),
+    );
+    // Saved for the next visit, and removed from the address bar so it isn't shared.
+    expect(localStorage.getItem('fv_access_litetest')).toBe('tok-paid');
+    expect(window.location.search).toBe('');
+  });
+
+  it('drops a saved token the server no longer accepts', async () => {
+    localStorage.setItem('fv_access_litetest', 'tok-revoked');
+    mockApiRequest.mockResolvedValue({ ...BOOTSTRAP, paywallEnabled: true, priceInCents: 100, streamLocked: true, streamUrl: null });
+    renderViewer();
+    await waitFor(() => expect(screen.getByTestId('lite-paywall')).toBeInTheDocument());
+    expect(localStorage.getItem('fv_access_litetest')).toBeNull();
+  });
+
+  it('sends a locked-out parent to the full game page to pay', async () => {
+    mockApiRequest.mockResolvedValue({ ...BOOTSTRAP, paywallEnabled: true, priceInCents: 100, streamLocked: true, streamUrl: null });
+    renderViewer();
+    await waitFor(() => expect(screen.getByTestId('lite-paywall-unlock')).toBeInTheDocument());
+    expect(screen.getByTestId('lite-paywall-unlock')).toHaveAttribute('href', '/direct/litetest');
+  });
+
+  it('sends an event page\'s parent to that event\'s full page', async () => {
+    mockApiRequest.mockResolvedValue({ ...BOOTSTRAP, paywallEnabled: true, priceInCents: 100, streamLocked: true, streamUrl: null });
+    render(<LiteViewer config={{ bootstrapUrl: '/api/direct/litetest%2Fgame-1/bootstrap', title: 'Lite Test' }} />);
+    await waitFor(() => expect(screen.getByTestId('lite-paywall-unlock')).toBeInTheDocument());
+    expect(screen.getByTestId('lite-paywall-unlock')).toHaveAttribute('href', '/direct/litetest/game-1');
   });
 
   it('surfaces an error if bootstrap fails', async () => {

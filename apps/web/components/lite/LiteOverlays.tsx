@@ -224,10 +224,11 @@ export function LiteStatusOverlay({ status }: { status: LiteStreamStatus }) {
 export interface LitePaywallGateProps {
   priceInCents: number;
   message?: string | null;
-  onUnlock: () => void;
+  /** The full game page, where the parent pays. */
+  payHref: string;
 }
 
-export function LitePaywallGate({ priceInCents, message, onUnlock }: LitePaywallGateProps) {
+export function LitePaywallGate({ priceInCents, message, payHref }: LitePaywallGateProps) {
   return (
     <div
       data-testid="lite-paywall"
@@ -238,14 +239,13 @@ export function LitePaywallGate({ priceInCents, message, onUnlock }: LitePaywall
         <p className="text-sm text-white/80">
           {message || `Unlock for $${(priceInCents / 100).toFixed(2)} to watch.`}
         </p>
-        <button
-          type="button"
+        <a
+          href={payHref}
           data-testid="lite-paywall-unlock"
-          onClick={onUnlock}
-          className="rounded-md bg-white px-5 py-2 text-sm font-semibold text-black"
+          className="pointer-events-auto inline-block rounded-md bg-white px-5 py-2 text-sm font-semibold text-black"
         >
           Get access
-        </button>
+        </a>
       </div>
     </div>
   );
