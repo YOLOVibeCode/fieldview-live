@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ErrorBanner } from '@/components/v2/ErrorBanner';
+import { purchaseItemLabel } from '@/lib/admin-purchase-label';
 import { apiClient, type AdminPurchaseListItem } from '@/lib/api-client';
 import { getAdminSessionToken, clearAdminSessionToken } from '@/lib/admin-session';
 
@@ -186,7 +187,7 @@ export default function AdminPurchasesPage() {
                       >
                         <td className="py-2 px-3 text-muted-foreground">{formatDate(p.createdAt)}</td>
                         <td className="py-2 px-3">{p.viewer.email}</td>
-                        <td className="py-2 px-3 hidden md:table-cell text-muted-foreground truncate max-w-[200px]">{p.game.title}</td>
+                        <td className="py-2 px-3 hidden md:table-cell text-muted-foreground truncate max-w-[200px]">{purchaseItemLabel(p)}</td>
                         <td className="py-2 px-3">
                           <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${STATUS_COLORS[p.status] || 'bg-gray-100'}`}>
                             {p.status}

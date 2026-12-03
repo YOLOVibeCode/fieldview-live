@@ -29,6 +29,9 @@ vi.mock('@/lib/prisma', () => ({
     directStream: {
       findUnique: vi.fn(),
     },
+    purchase: {
+      findFirst: vi.fn(),
+    },
   },
 }));
 
@@ -377,6 +380,29 @@ describe('PaymentService - Recipient Field Assignment', () => {
       vi.mocked(mockViewerIdentityReader.getByEmail).mockResolvedValue(null);
       vi.mocked(mockViewerIdentityWriter.create).mockResolvedValue(viewer);
       vi.mocked(mockPurchaseWriter.create).mockResolvedValue(purchase);
+      (prisma.purchase.findFirst as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+    });
+
+    it('reuses the viewer\'s open purchase for the same stream and price instead of creating a second one', async () => {
+      vi.mocked(mockViewerIdentityReader.getByEmail).mockResolvedValue(viewer);
+      const open = { ...purchase, id: 'purchase-open' };
+      (prisma.purchase.findFirst as ReturnType<typeof vi.fn>).mockResolvedValue(open);
+
+      const result = await paymentService.createDirectStreamCheckout('paid-stream', viewer.email!, 'Buy', 'Er');
+
+      expect(result.purchaseId).toBe('purchase-open');
+      expect(mockPurchaseWriter.create).not.toHaveBeenCalled();
+      const where = (prisma.purchase.findFirst as ReturnType<typeof vi.fn>).mock.calls[0][0].where;
+      expect(where).toMatchObject({
+        directStreamId: directStream.id,
+        viewerId: viewer.id,
+        status: 'created',
+        amountCents: directStream.priceInCents,
+        recipientOwnerAccountId: storeReadyOwner.id,
+      });
+      // Only purchases young enough that their buy link has not expired.
+      expect(where.createdAt.gt).toBeInstanceOf(Date);
+      expect(Date.now() - where.createdAt.gt.getTime()).toBeLessThanOrEqual(23 * 60 * 60 * 1000 + 1000);
     });
 
     it('creates checkout when store seller is ready', async () => {
