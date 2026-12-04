@@ -6,13 +6,50 @@
  */
 
 import { apiRequest, ApiError } from '@/lib/api-client';
+import { ACCESS_TOKEN_HEADER, accessTokenForSlug } from '@/lib/paywall-access';
 import { resolveClockSeconds, formatClock } from '@fieldview/data-model';
 import type {
   IScoreboardReader,
   IScoreboardWriter,
   ScoreboardData,
   ApiScoreboardResponse,
+  ScoreboardAuth,
 } from './types';
+import type { ScoreboardChangeRecord } from './scoreboardChangeApi';
+
+type ChangeListener = (change: ScoreboardChangeRecord) => void;
+const changeListeners = new Map<string, Set<ChangeListener>>();
+
+/**
+ * Live history rows for a board. They arrive on the scoreboard SSE that
+ * useScoreboardData already holds open, so history needs no second connection.
+ */
+export function onScoreboardChange(slug: string, listener: ChangeListener): () => void {
+  const set = changeListeners.get(slug) ?? new Set<ChangeListener>();
+  set.add(listener);
+  changeListeners.set(slug, set);
+  return () => {
+    set.delete(listener);
+    if (set.size === 0) changeListeners.delete(slug);
+  };
+}
+
+function emitChange(slug: string, change: ScoreboardChangeRecord): void {
+  changeListeners.get(slug)?.forEach((listener) => listener(change));
+}
+
+/**
+ * Headers for a scoreboard write: the coach's JWT (or the viewer token) as the bearer,
+ * plus the paid entitlement for this stream so the server can check the ticket.
+ */
+function writeHeaders(slug: string, auth?: ScoreboardAuth): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const bearer = auth?.adminToken || auth?.viewerToken;
+  if (bearer) headers.Authorization = `Bearer ${bearer}`;
+  const access = accessTokenForSlug(slug);
+  if (access) headers[ACCESS_TOKEN_HEADER] = access;
+  return headers;
+}
 
 class ScoreboardApiClient implements IScoreboardReader, IScoreboardWriter {
   private baseUrl: string;
@@ -100,6 +137,15 @@ class ScoreboardApiClient implements IScoreboardReader, IScoreboardWriter {
         }, backoffMs);
       };
 
+      const handleChange = (event: MessageEvent) => {
+        try {
+          emitChange(slug, JSON.parse(event.data) as ScoreboardChangeRecord);
+        } catch {
+          // A bad row only skips the live append; the list refreshes on reopen.
+        }
+      };
+
+      eventSource.addEventListener('scoreboard_change', handleChange);
       eventSource.addEventListener('scoreboard_snapshot', handleSnapshot);
       eventSource.addEventListener('scoreboard_update', handleUpdate);
       eventSource.addEventListener('error', handleError);
@@ -138,9 +184,7 @@ class ScoreboardApiClient implements IScoreboardReader, IScoreboardWriter {
         this.scoreboardPath(slug, '/viewer-update'),
         {
           method: 'POST',
-          headers: auth?.adminToken || auth?.viewerToken
-            ? { Authorization: `Bearer ${auth.adminToken || auth.viewerToken}` }
-            : undefined,
+          headers: writeHeaders(slug, auth),
           body: JSON.stringify({
             viewerToken: auth?.viewerToken,
             field,
@@ -168,9 +212,7 @@ class ScoreboardApiClient implements IScoreboardReader, IScoreboardWriter {
         this.scoreboardPath(slug, '/viewer-update'),
         {
           method: 'POST',
-          headers: auth?.adminToken || auth?.viewerToken
-            ? { Authorization: `Bearer ${auth.adminToken || auth.viewerToken}` }
-            : undefined,
+          headers: writeHeaders(slug, auth),
           body: JSON.stringify({
             viewerToken: auth?.viewerToken,
             field,
@@ -185,13 +227,14 @@ class ScoreboardApiClient implements IScoreboardReader, IScoreboardWriter {
     }
   }
 
-  async setPeriod(slug: string, period: number): Promise<ScoreboardData> {
+  async setPeriod(slug: string, period: number, auth?: ScoreboardAuth): Promise<ScoreboardData> {
     try {
       const data = await apiRequest<ApiScoreboardResponse>(
-        this.scoreboardPath(slug),
+        this.scoreboardPath(slug, '/viewer-update'),
         {
           method: 'POST',
-          body: JSON.stringify({ period }),
+          headers: writeHeaders(slug, auth),
+          body: JSON.stringify({ viewerToken: auth?.viewerToken, field: 'period', value: period }),
           retries: 1,
         } as any
       );
@@ -201,17 +244,35 @@ class ScoreboardApiClient implements IScoreboardReader, IScoreboardWriter {
     }
   }
 
-  async setClock(slug: string, clockSeconds: number): Promise<ScoreboardData> {
+  async setClock(slug: string, clockSeconds: number, auth?: ScoreboardAuth): Promise<ScoreboardData> {
     try {
       const data = await apiRequest<ApiScoreboardResponse>(
         this.scoreboardPath(slug, '/clock/set'),
         {
           method: 'POST',
-          body: JSON.stringify({ clockSeconds }),
+          headers: writeHeaders(slug, auth),
+          body: JSON.stringify({ clockSeconds, viewerToken: auth?.viewerToken }),
           retries: 1,
         } as any
       );
       return this.toScoreboardData(data);
+    } catch (error) {
+      throw this.enhanceError(error);
+    }
+  }
+
+  /** Start or pause the clock. Reset stays with the coach's producer panel. */
+  async runClock(slug: string, action: 'start' | 'pause', auth?: ScoreboardAuth): Promise<void> {
+    try {
+      await apiRequest<unknown>(
+        this.scoreboardPath(slug, `/clock/${action}`),
+        {
+          method: 'POST',
+          headers: writeHeaders(slug, auth),
+          body: JSON.stringify({ viewerToken: auth?.viewerToken }),
+          retries: 0,
+        } as any
+      );
     } catch (error) {
       throw this.enhanceError(error);
     }
@@ -240,9 +301,9 @@ class ScoreboardApiClient implements IScoreboardReader, IScoreboardWriter {
       case 400:
         return 'Invalid score value. Please enter a number between 0 and 999.';
       case 401:
-        return 'You need to sign in to edit scores.';
+        return this.serverSentence(error) ?? 'You need to sign in to edit scores.';
       case 403:
-        return 'You do not have permission to edit scores.';
+        return this.serverSentence(error) ?? 'You do not have permission to edit scores.';
       case 404:
         return 'Scoreboard not found. Please refresh the page.';
       case 500:
@@ -254,6 +315,12 @@ class ScoreboardApiClient implements IScoreboardReader, IScoreboardWriter {
       default:
         return error.message || 'Unable to update score. Please try again.';
     }
+  }
+
+  /** The server's own explanation ("Buy a ticket for this game to take part."), not a bare status word. */
+  private serverSentence(error: ApiError): string | null {
+    const message = error.message?.trim();
+    return message && message.endsWith('.') && message.includes(' ') ? message : null;
   }
 
   private getDefaultScoreboard(): ScoreboardData {

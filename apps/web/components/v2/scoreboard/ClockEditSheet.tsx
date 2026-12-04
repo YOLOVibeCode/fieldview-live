@@ -13,6 +13,10 @@ export interface ClockEditSheetProps {
   currentTime?: string;
   onSave: (clockSeconds: number) => void | Promise<void>;
   onClose: () => void;
+  /** Whether the clock is running now; shown with onToggleRunning. */
+  clockRunning?: boolean;
+  /** Start or pause the clock without setting a time. */
+  onToggleRunning?: () => void | Promise<void>;
 }
 
 const MAX_MINUTES = 99;
@@ -23,7 +27,7 @@ function splitTime(currentTime?: string): { minutes: number; seconds: number } {
   return { minutes: Number(match[1]), seconds: Number(match[2]) };
 }
 
-export function ClockEditSheet({ isOpen, currentTime, onSave, onClose }: ClockEditSheetProps) {
+export function ClockEditSheet({ isOpen, currentTime, onSave, onClose, clockRunning, onToggleRunning }: ClockEditSheetProps) {
   const [minutes, setMinutes] = useState(0);
   const [seconds, setSeconds] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
@@ -56,6 +60,20 @@ export function ClockEditSheet({ isOpen, currentTime, onSave, onClose }: ClockEd
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to set clock');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleToggle = async () => {
+    if (!onToggleRunning) return;
+    try {
+      setIsLoading(true);
+      setError(null);
+      await onToggleRunning();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update the clock');
     } finally {
       setIsLoading(false);
     }
@@ -113,6 +131,19 @@ export function ClockEditSheet({ isOpen, currentTime, onSave, onClose }: ClockEd
           <TouchButton type="button" variant="secondary" data-testid="btn-clock-plus-ten" aria-label="Plus ten seconds" onClick={() => shift(10)}>+0:10</TouchButton>
           <TouchButton type="button" variant="secondary" data-testid="btn-clock-plus-minute" aria-label="Plus one minute" onClick={() => shift(60)}>+1:00</TouchButton>
         </div>
+
+        {onToggleRunning && (
+          <TouchButton
+            type="button"
+            variant="secondary"
+            className="w-full"
+            onClick={handleToggle}
+            disabled={isLoading}
+            data-testid="btn-clock-toggle"
+          >
+            {clockRunning ? 'Pause clock' : 'Start clock'}
+          </TouchButton>
+        )}
 
         {error && (
           <p data-testid="error-clock" role="alert" className="text-sm text-red-600 text-center">{error}</p>

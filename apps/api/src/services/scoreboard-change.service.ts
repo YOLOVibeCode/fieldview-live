@@ -11,7 +11,7 @@ import type {
   ScoreboardChangeRecord,
 } from './scoreboard-change.interfaces';
 
-const DEFAULT_LIMIT = 20;
+const DEFAULT_LIMIT = 30;
 
 interface ChangeRow {
   id: string;
@@ -25,7 +25,7 @@ interface ChangeRow {
 }
 
 interface ChangeStore {
-  create(args: { data: Record<string, string> }): Promise<unknown>;
+  create(args: { data: Record<string, string | null> }): Promise<ChangeRow>;
   findMany(args: { where: { gameScoreboardId: string }; orderBy: { createdAt: 'desc' }; take: number }): Promise<ChangeRow[]>;
 }
 
@@ -34,9 +34,9 @@ function changeStore(): ChangeStore {
 }
 
 export class PrismaScoreboardChangeLog implements IScoreboardChangeWriter, IScoreboardChangeReader {
-  async append(change: AppendScoreboardChange): Promise<void> {
-    if (change.fromValue === change.toValue) return;
-    await changeStore().create({
+  async append(change: AppendScoreboardChange): Promise<ScoreboardChangeRecord | null> {
+    if (change.fromValue === change.toValue && !change.field.startsWith('clock_')) return null;
+    const row = await changeStore().create({
       data: {
         gameScoreboardId: change.scoreboardId,
         field: change.field,
@@ -45,8 +45,10 @@ export class PrismaScoreboardChangeLog implements IScoreboardChangeWriter, IScor
         matchClockLabel: change.matchClockLabel,
         periodLabel: change.periodLabel,
         editedBy: change.editedBy,
+        viewerIdentityId: change.viewerIdentityId ?? null,
       },
     });
+    return toRecord(row);
   }
 
   async listRecent(scoreboardId: string, limit = DEFAULT_LIMIT): Promise<ScoreboardChangeRecord[]> {
@@ -55,17 +57,21 @@ export class PrismaScoreboardChangeLog implements IScoreboardChangeWriter, IScor
       orderBy: { createdAt: 'desc' },
       take: limit,
     });
-    return rows.map((row) => ({
-      id: row.id,
-      field: row.field as ScoreboardChangeRecord['field'],
-      fromValue: row.fromValue,
-      toValue: row.toValue,
-      matchClockLabel: row.matchClockLabel,
-      periodLabel: row.periodLabel,
-      editedBy: row.editedBy,
-      createdAt: row.createdAt.toISOString(),
-    }));
+    return rows.map(toRecord);
   }
+}
+
+function toRecord(row: ChangeRow): ScoreboardChangeRecord {
+  return {
+    id: row.id,
+    field: row.field as ScoreboardChangeRecord['field'],
+    fromValue: row.fromValue,
+    toValue: row.toValue,
+    matchClockLabel: row.matchClockLabel,
+    periodLabel: row.periodLabel,
+    editedBy: row.editedBy,
+    createdAt: row.createdAt.toISOString(),
+  };
 }
 
 export const scoreboardChanges = new PrismaScoreboardChangeLog();

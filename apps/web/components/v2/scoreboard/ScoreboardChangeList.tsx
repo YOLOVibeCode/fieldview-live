@@ -11,18 +11,40 @@ export interface ScoreboardChangeListProps {
   awayName: string;
 }
 
-function teamLabel(field: ScoreboardChangeRecord['field'], homeName: string, awayName: string): string {
-  if (field === 'homeScore') return homeName.slice(0, 3).toUpperCase();
-  if (field === 'awayScore') return awayName.slice(0, 3).toUpperCase();
-  return 'Clock';
+function abbrev(name: string): string {
+  return name.slice(0, 3).toUpperCase();
 }
 
 function when(iso: string): string {
   return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
+/** What changed, in sideline words. */
+function what(change: ScoreboardChangeRecord, homeName: string, awayName: string): string {
+  switch (change.field) {
+    case 'homeScore':
+      return `${abbrev(homeName)} ${change.fromValue} → ${change.toValue}`;
+    case 'awayScore':
+      return `${abbrev(awayName)} ${change.fromValue} → ${change.toValue}`;
+    case 'homeTeamName':
+    case 'awayTeamName':
+      return `Name ${change.fromValue} → ${change.toValue}`;
+    case 'period':
+      return `${change.fromValue} → ${change.toValue}`;
+    case 'clock_start':
+      return `Clock started at ${change.toValue}`;
+    case 'clock_pause':
+      return `Clock paused at ${change.toValue}`;
+    case 'clock_reset':
+      return `Clock reset to ${change.toValue}`;
+    default:
+      return `Clock ${change.fromValue} → ${change.toValue}`;
+  }
+}
+
 function line(change: ScoreboardChangeRecord, homeName: string, awayName: string): string {
-  return `${when(change.createdAt)} · ${change.matchClockLabel} · ${teamLabel(change.field, homeName, awayName)} ${change.fromValue} → ${change.toValue}`;
+  const by = change.editedBy ? ` · by ${change.editedBy}` : '';
+  return `${when(change.createdAt)} · ${change.matchClockLabel} · ${what(change, homeName, awayName)}${by}`;
 }
 
 export function ScoreboardChangeList({ changes, homeName, awayName }: ScoreboardChangeListProps) {
