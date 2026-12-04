@@ -4,7 +4,10 @@
 
 import { z } from 'zod';
 
+/** Default FieldView fee (basis points) when no super-admin setting exists. The live rate is PlatformConfig. */
 export const PLATFORM_FEE_BPS = 1000;
+/** The relay's ceiling on a FieldView product's application fee (connect_apps.app_fee_bps_max). */
+export const MAX_PLATFORM_FEE_BPS = 3000;
 export const MIN_CHARGE_CENTS = 100;
 export const MAX_LIST_PRICE_CENTS = 1_000_000;
 
@@ -55,8 +58,17 @@ export function isValidListPrice(cents: number): boolean {
   }
 }
 
-export function platformFeePercentLabel(): string {
-  return `${PLATFORM_FEE_BPS / 100}%`;
+export function platformFeePercentLabel(feeBps: number = PLATFORM_FEE_BPS): string {
+  return `${Number((feeBps / 100).toFixed(2))}%`;
+}
+
+/** A platform fee in whole basis points, 0 to the relay ceiling. */
+export const zPlatformFeeBps = () => z.number().int().min(0).max(MAX_PLATFORM_FEE_BPS);
+
+function assertFeeBps(feeBps: number): void {
+  if (!Number.isInteger(feeBps) || feeBps < 0 || feeBps > MAX_PLATFORM_FEE_BPS) {
+    throw new Error(`Platform fee must be whole basis points from 0 to ${MAX_PLATFORM_FEE_BPS}`);
+  }
 }
 
 const defaultProcessing = (): ProcessingEstimate => ({ ...PROCESSING_ESTIMATE });
@@ -99,17 +111,19 @@ export type SplitResult = {
 
 export function split({
   chargedCents,
+  feeBps = PLATFORM_FEE_BPS,
   processingEstimate = defaultProcessing(),
 }: {
   chargedCents: number;
+  /** FieldView's fee rate in basis points (the super-admin setting); defaults to 10%. */
+  feeBps?: number;
   processingEstimate?: ProcessingEstimate;
 }): SplitResult {
   if (chargedCents < 0) {
     throw new Error('Charged amount cannot be negative');
   }
-  const platformFeeCents = Math.round(
-    (chargedCents * PLATFORM_FEE_BPS) / 10_000,
-  );
+  assertFeeBps(feeBps);
+  const platformFeeCents = Math.round((chargedCents * feeBps) / 10_000);
   const processingCents = Math.round(
     (chargedCents * processingEstimate.rateBps) / 10_000 +
       processingEstimate.fixedCents,

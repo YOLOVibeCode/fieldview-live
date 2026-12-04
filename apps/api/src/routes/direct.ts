@@ -339,6 +339,7 @@ router.post(
               gameId,
               slug: authSlug,
               displayName: adminDisplayName,
+              coach: true,
             });
             return res.json({
               token,
@@ -403,6 +404,7 @@ router.post(
           gameId,
           slug: authSlug,
           displayName: adminDisplayName,
+          coach: true,
         });
 
         return res.json({

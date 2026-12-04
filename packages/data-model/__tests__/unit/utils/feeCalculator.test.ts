@@ -20,12 +20,16 @@ describe('calculateMarketplaceSplit', () => {
     expect(result.ownerNetCents).toBe(405);
   });
 
-  it('uses fixed 10% platform fee regardless of deprecated second arg', () => {
-    const fixed = calculateMarketplaceSplit(1000);
-    const withDeprecated = calculateMarketplaceSplit(1000, 20);
+  it('defaults to the 10% platform fee when no rate is given', () => {
+    expect(calculateMarketplaceSplit(1000).platformFeeCents).toBe(100);
+  });
 
-    expect(withDeprecated.platformFeeCents).toBe(fixed.platformFeeCents);
-    expect(withDeprecated.platformFeeCents).toBe(100);
+  it('takes the platform fee rate in basis points', () => {
+    const fivePercent = calculateMarketplaceSplit(100, 500);
+    expect(fivePercent.platformFeeCents).toBe(5);
+    expect(fivePercent.processorFeeCents).toBe(33);
+    expect(fivePercent.ownerNetCents).toBe(62);
+    expect(calculateMarketplaceSplit(1000, 0).platformFeeCents).toBe(0);
   });
 
   it('returns correct types', () => {

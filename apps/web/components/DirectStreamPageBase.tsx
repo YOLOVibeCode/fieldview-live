@@ -597,9 +597,48 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
     void autoRegister();
   }, [bootstrap, globalAuth.isAuthenticated, globalAuth.viewerIdentityId, globalAuth.isLoading, viewer.isUnlocked, API_URL]);
 
+  // One sign-up after paying: the ticket signs the buyer in under the name from checkout,
+  // so a paid parent can chat and keep score without filling in a second form.
+  const ticketSignInTried = useRef<string | null>(null);
+  useEffect(() => {
+    if (!bootstrap?.paywallEnabled || bootstrap.streamLocked !== false || viewer.isUnlocked || adminJwt) return;
+    const ticket = getAccessToken(accessParentSlug);
+    if (!ticket || ticketSignInTried.current === ticket) return;
+    ticketSignInTried.current = ticket;
+
+    void apiRequest<{
+      viewerToken: string;
+      viewer: { id: string; email: string; displayName: string; firstName?: string; lastName?: string };
+      gameId: string;
+    }>(`/api/public/direct/${encodeURIComponent(bootstrap.slug)}/viewer/from-entitlement`, {
+      method: 'POST',
+      headers: accessHeaders(ticket),
+    })
+      .then((data) => {
+        viewer.setExternalIdentity({
+          viewerToken: data.viewerToken,
+          viewerId: data.viewer.id,
+          displayName: data.viewer.displayName,
+          gameId: data.gameId,
+          email: data.viewer.email,
+        });
+        globalAuth.setViewerAuth({
+          viewerIdentityId: data.viewer.id,
+          email: data.viewer.email,
+          firstName: data.viewer.firstName || undefined,
+          lastName: data.viewer.lastName || undefined,
+        });
+      })
+      .catch(() => {
+        // No name at checkout (409) or an old ticket: the usual sign-up form still works.
+      });
+  }, [bootstrap?.paywallEnabled, bootstrap?.streamLocked, bootstrap?.slug, viewer.isUnlocked, adminJwt, accessParentSlug]);
+
   // Anonymous chat auto-connect: when allowAnonymousChat is enabled, auto-issue a viewer token
   useEffect(() => {
     if (!bootstrap || viewer.isUnlocked || !bootstrap.allowAnonymousChat) return;
+    // A paid parent signs in from their ticket instead (above).
+    if (bootstrap.paywallEnabled && getAccessToken(accessParentSlug)) return;
 
     const connectAnonymous = async (displayName?: string) => {
       try {
@@ -1310,6 +1349,8 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
         <ClockEditSheet
           isOpen={clockSheetOpen}
           currentTime={scoreboardData.time}
+          clockRunning={scoreboardData.clockRunning}
+          onToggleRunning={() => scoreboardData.runClock(scoreboardData.clockRunning ? 'pause' : 'start')}
           onSave={async (seconds) => {
             await scoreboardData.setClock(seconds);
             await scoreHistory.refresh();
@@ -2396,6 +2437,8 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
         <ClockEditSheet
           isOpen={clockSheetOpen}
           currentTime={scoreboardData.time}
+          clockRunning={scoreboardData.clockRunning}
+          onToggleRunning={() => scoreboardData.runClock(scoreboardData.clockRunning ? 'pause' : 'start')}
           onSave={async (seconds) => {
             await scoreboardData.setClock(seconds);
             await scoreHistory.refresh();

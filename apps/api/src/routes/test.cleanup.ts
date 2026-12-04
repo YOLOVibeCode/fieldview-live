@@ -7,6 +7,7 @@
 
 import express, { type Router, type Response, type NextFunction } from 'express';
 
+import { verifyAdminSession } from '../lib/admin-session';
 import { UnauthorizedError } from '../lib/errors';
 import { logger } from '../lib/logger';
 import { prisma } from '../lib/prisma';
@@ -42,12 +43,12 @@ function requireTestCleanupAuth(req: AuthRequest, _res: Response, next: NextFunc
         return next(new UnauthorizedError('Admin session required'));
       }
 
-      const match = sessionToken.match(/^admin_session_([^_]+)_/);
-      if (!match || !match[1]) {
+      const session = verifyAdminSession(sessionToken);
+      if (!session) {
         return next(new UnauthorizedError('Invalid session token'));
       }
 
-      const adminAccountId = match[1];
+      const { adminAccountId } = session;
       const adminAccount = await prisma.adminAccount.findUnique({
         where: { id: adminAccountId },
         select: { id: true, role: true, status: true },

@@ -1,6 +1,13 @@
 import type { GameEventPayload } from '@fieldview/data-model';
 
 import { apiRequest } from '../api-client';
+import { ACCESS_TOKEN_HEADER, accessTokenForSlug } from '../paywall-access';
+
+/** The viewer token, plus the ticket on a paid game. */
+function viewerHeaders(slug: string, viewerToken: string): Record<string, string> {
+  const access = accessTokenForSlug(slug);
+  return { Authorization: `Bearer ${viewerToken}`, ...(access ? { [ACCESS_TOKEN_HEADER]: access } : {}) };
+}
 
 export interface ReportGameEventBody {
   eventTypeId: string;
@@ -22,7 +29,7 @@ export async function reportGameEvent(
     `/api/direct/${encodeURIComponent(slug)}/events`,
     {
       method: 'POST',
-      headers: { Authorization: `Bearer ${viewerToken}` },
+      headers: viewerHeaders(slug, viewerToken),
       body: JSON.stringify(body),
     },
   );
@@ -37,7 +44,7 @@ export async function confirmGameEvent(
     `/api/direct/${encodeURIComponent(slug)}/events/${eventId}/confirm`,
     {
       method: 'POST',
-      headers: { Authorization: `Bearer ${viewerToken}` },
+      headers: viewerHeaders(slug, viewerToken),
     },
   );
 }

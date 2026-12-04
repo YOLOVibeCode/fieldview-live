@@ -37,6 +37,10 @@ vi.mock('@/lib/prisma', () => ({
 
 import { prisma } from '@/lib/prisma';
 
+
+/** The coach's fee rate (super-admin setting or override), in basis points. */
+const feeReader = { feeBpsForOwner: vi.fn<[string | null | undefined], Promise<number>>() };
+
 describe('PaymentService - Recipient Field Assignment', () => {
   let mockGameReader: IGameReader;
   let mockViewerIdentityReader: IViewerIdentityReader;
@@ -95,6 +99,7 @@ describe('PaymentService - Recipient Field Assignment', () => {
       getOrganizationById: vi.fn(),
     } as unknown as IWatchLinkReaderRepo;
 
+    feeReader.feeBpsForOwner.mockReset().mockResolvedValue(500);
     paymentService = new PaymentService(
       mockGameReader,
       mockViewerIdentityReader,
@@ -104,6 +109,7 @@ describe('PaymentService - Recipient Field Assignment', () => {
       mockEntitlementReader,
       mockEntitlementWriter,
       mockWatchLinkReader,
+      feeReader,
     );
   });
 
@@ -398,6 +404,7 @@ describe('PaymentService - Recipient Field Assignment', () => {
         viewerId: viewer.id,
         status: 'created',
         amountCents: directStream.priceInCents,
+        platformFeeBps: 500,
         recipientOwnerAccountId: storeReadyOwner.id,
       });
       // Only purchases young enough that their buy link has not expired.
@@ -413,6 +420,16 @@ describe('PaymentService - Recipient Field Assignment', () => {
         'Er',
       );
       expect(result.purchaseId).toBe(purchase.id);
+    });
+
+    it("prices the purchase at the coach's fee rate and records that rate", async () => {
+      feeReader.feeBpsForOwner.mockResolvedValue(500);
+      await paymentService.createDirectStreamCheckout('paid-stream', viewer.email!, 'Buy', 'Er');
+
+      expect(feeReader.feeBpsForOwner).toHaveBeenCalledWith(storeReadyOwner.id);
+      const created = vi.mocked(mockPurchaseWriter.create).mock.calls[0][0];
+      const fee = Math.round((directStream.priceInCents * 500) / 10_000);
+      expect(created).toMatchObject({ platformFeeBps: 500, platformFeeCents: fee });
     });
 
     it('checks out an event page against its parent stream and returns to the event', async () => {

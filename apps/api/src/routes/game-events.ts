@@ -20,6 +20,7 @@ import { getGameEventPubSub } from '../lib/game-event-pubsub';
 import { logger } from '../lib/logger';
 import { parsePhoneToE164 } from '../lib/phone';
 import { prisma } from '../lib/prisma';
+import { authorizeParticipant, isStreamAdminToken, bearerToken, STREAM_GATE_SELECT } from '../lib/stream-participant';
 import { getSmsComplianceFromRequest, requestClientMeta } from '../lib/sms/consentFromRequest';
 import { gameEventRateLimit } from '../middleware/rateLimit';
 import {
@@ -80,18 +81,17 @@ function requireSlugMatch(req: ViewerAuthRequest, _res: Response, next: NextFunc
   next();
 }
 
+/** Reporting and confirming need the coach's crowd-reporting switch and, on a paid game, a ticket. */
+async function requireReportAccess(req: ViewerAuthRequest, slug: string): Promise<void> {
+  const stream = await prisma.directStream.findUnique({ where: { slug }, select: STREAM_GATE_SELECT });
+  if (!stream) throw new NotFoundError('Stream not found');
+  await authorizeParticipant(req, { parentSlug: slug, stream, event: null }, 'report');
+}
+
+/** Resolving a report is for the coach (admin JWT) or the scorekeeper (producer password). */
 async function requireProducer(req: Request, slug: string): Promise<string> {
-  const authHeader = req.headers.authorization;
-  if (authHeader?.startsWith('Bearer ')) {
-    try {
-      const { verifyAdminJwt } = await import('../lib/admin-jwt');
-      const decoded = verifyAdminJwt(authHeader.substring(7));
-      if (decoded && decoded.slug === slug && decoded.role === 'admin') {
-        return 'Admin';
-      }
-    } catch {
-      // fall through to password
-    }
+  if (isStreamAdminToken(bearerToken(req), slug)) {
+    return 'Admin';
   }
 
   const stream = await prisma.directStream.findUnique({
@@ -101,7 +101,7 @@ async function requireProducer(req: Request, slug: string): Promise<string> {
   if (!stream) throw new NotFoundError('Stream not found');
   const board = stream.scoreboards[0];
   if (!board?.producerPassword) {
-    return 'Producer';
+    throw new UnauthorizedError('Only the coach can do that.');
   }
   const password = (req.body as { producerPassword?: string }).producerPassword;
   if (!password) throw new UnauthorizedError('Producer password required');
@@ -138,6 +138,7 @@ router.post(
       if (!parsed.success) {
         throw new BadRequestError(parsed.error.issues[0]?.message ?? 'Invalid event');
       }
+      await requireReportAccess(req, parentSlug(req.params.slug));
       const result = await getService().report({
         slug: parentSlug(req.params.slug),
         viewerId: requireViewerId(req),
@@ -171,6 +172,7 @@ router.post(
   requireSlugMatch,
   async (req: ViewerAuthRequest, res: Response, next: NextFunction) => {
     try {
+      await requireReportAccess(req, parentSlug(req.params.slug));
       const result = await getService().confirm({
         slug: parentSlug(req.params.slug),
         eventId: req.params.id,

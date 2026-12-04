@@ -2,9 +2,11 @@
  * Prisma adapters for GameEventService scoreboard / chat / SMS ports.
  */
 
-import type { PrismaClient } from '@prisma/client';
+import type { GameScoreboard, PrismaClient } from '@prisma/client';
 import type { GameEventPayload } from '@fieldview/data-model';
-import { PeriodLabeler, sportRegistry } from '@fieldview/data-model';
+import { formatClock, PeriodLabeler, resolveClockSeconds, sportRegistry } from '@fieldview/data-model';
+import { getScoreboardChangePubSub } from '../../lib/scoreboard-change-pubsub';
+import { scoreboardChanges } from '../../services/scoreboard-change.service';
 import type {
   IChatEventWriter,
   IScoreAlertFanout,
@@ -20,8 +22,55 @@ import { logger } from '../../lib/logger';
 
 const periodLabeler = new PeriodLabeler(sportRegistry);
 
+function clockDirection(sport: string): 'up' | 'down' | 'none' {
+  try {
+    return sportRegistry.getSport(sport).clock.mode;
+  } catch {
+    return 'up';
+  }
+}
+
 export class PrismaScoreboardMutator implements IScoreboardMutator {
   constructor(private prisma: PrismaClient) {}
+
+  /** A crowd-confirmed change goes in the board's history like any other, and live to watchers. */
+  private async noteHistory(
+    streamId: string,
+    before: GameScoreboard,
+    after: GameScoreboard,
+    editedBy: string,
+  ): Promise<void> {
+    try {
+      const stream = await this.prisma.directStream.findUnique({ where: { id: streamId }, select: { slug: true, sport: true } });
+      if (!stream) return;
+      const sport = stream.sport;
+      const halfBefore = periodLabeler.formatPeriod(sport, before.period ?? 1, before.periodDetail);
+      const halfAfter = periodLabeler.formatPeriod(sport, after.period ?? 1, after.periodDetail);
+      const clock = formatClock(resolveClockSeconds({
+        mode: (before.clockMode as 'stopped' | 'running' | 'paused') ?? 'stopped',
+        clockDirection: clockDirection(sport),
+        clockSeconds: before.clockSeconds,
+        clockStartedAt: before.clockStartedAt,
+      }));
+      const rows = [
+        { field: 'homeScore' as const, fromValue: String(before.homeScore), toValue: String(after.homeScore) },
+        { field: 'awayScore' as const, fromValue: String(before.awayScore), toValue: String(after.awayScore) },
+        { field: 'period' as const, fromValue: halfBefore, toValue: halfAfter },
+      ];
+      for (const row of rows) {
+        const record = await scoreboardChanges.append({
+          scoreboardId: before.id,
+          ...row,
+          matchClockLabel: clock,
+          periodLabel: halfAfter,
+          editedBy,
+        });
+        if (record) getScoreboardChangePubSub().publish(stream.slug, record);
+      }
+    } catch (error) {
+      logger.error({ error, streamId }, 'Failed to record crowd-confirmed scoreboard change');
+    }
+  }
 
   async applyDeltas(input: {
     streamId: string;
@@ -49,6 +98,8 @@ export class PrismaScoreboardMutator implements IScoreboardMutator {
         lastEditedAt: new Date(),
       },
     });
+
+    await this.noteHistory(input.streamId, existing, updated, input.lastEditedBy);
 
     return {
       homeScore: updated.homeScore,

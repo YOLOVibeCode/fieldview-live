@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 
 import { apiClient, ApiError, type AdminSearchResults } from '@/lib/api-client';
 import { clearAdminSessionToken, getAdminSessionToken } from '@/lib/admin-session';
@@ -55,6 +56,10 @@ export default function AdminConsolePage() {
               <h1 className="text-xl sm:text-2xl font-semibold truncate">Admin Console</h1>
               <p className="text-xs sm:text-sm text-muted-foreground hidden sm:block">Search-first support tooling</p>
             </div>
+            <div className="flex items-center gap-2">
+            <Link href="/settings">
+              <Button variant="ghost" size="sm" data-testid="link-admin-settings">Settings</Button>
+            </Link>
             <Button variant="outline" onClick={logout} aria-label="Sign out" className="shrink-0">
               <span className="hidden sm:inline">Sign out</span>
               <span className="sm:hidden">
@@ -63,6 +68,7 @@ export default function AdminConsolePage() {
                 </svg>
               </span>
             </Button>
+            </div>
           </div>
         </div>
       </header>

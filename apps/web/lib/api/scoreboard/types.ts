@@ -57,6 +57,12 @@ export interface ApiScoreboardResponse {
   clockDirection?: 'up' | 'down' | 'none';
 }
 
+/** Who is writing: the coach's admin JWT, or the viewer's token. */
+export interface ScoreboardAuth {
+  viewerToken?: string;
+  adminToken?: string;
+}
+
 // ISP: Separate read operations (2 methods)
 export interface IScoreboardReader {
   fetch(slug: string): Promise<ScoreboardData>;

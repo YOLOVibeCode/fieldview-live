@@ -4,13 +4,25 @@
 
 import { apiRequest } from '@/lib/api-client';
 
+export type ScoreboardChangeField =
+  | 'homeScore'
+  | 'awayScore'
+  | 'homeTeamName'
+  | 'awayTeamName'
+  | 'period'
+  | 'clock'
+  | 'clock_start'
+  | 'clock_pause'
+  | 'clock_reset';
+
 export interface ScoreboardChangeRecord {
   id: string;
-  field: 'homeScore' | 'awayScore' | 'clock';
+  field: ScoreboardChangeField;
   fromValue: string;
   toValue: string;
   matchClockLabel: string;
   periodLabel: string;
+  /** Who made it: "Coach", "Acel P.", "Guest". */
   editedBy: string;
   createdAt: string;
 }

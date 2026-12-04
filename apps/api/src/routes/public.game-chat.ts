@@ -22,6 +22,8 @@ import { getChatPubSub } from '../lib/chat-pubsub';
 import { logger } from '../lib/logger';
 import { verifyViewerToken } from '../lib/viewer-jwt';
 import { UnauthorizedError } from '../lib/errors';
+import { parseDirectKey } from '../lib/direct-slug';
+import { authorizeParticipant, STREAM_GATE_SELECT, type ParticipantContext } from '../lib/stream-participant';
 
 const router = express.Router();
 
@@ -35,6 +37,40 @@ function getChatService(): ChatService {
     chatServiceInstance = new ChatService(chatRepo, pubsub);
   }
   return chatServiceInstance;
+}
+
+const STREAM_GATE_FIELDS = STREAM_GATE_SELECT;
+
+/**
+ * The direct stream (and event) behind a game's chat, or null for a game with no
+ * direct stream. Found by the game first, so a token can't dodge the gate by naming
+ * another slug; the token's slug only picks the event.
+ */
+async function chatContext(gameId: string, tokenSlug: string): Promise<ParticipantContext | null> {
+  const { parentSlug, eventSlug } = parseDirectKey(tokenSlug);
+  const stream =
+    (await prisma.directStream.findUnique({ where: { gameId }, select: STREAM_GATE_FIELDS })) ??
+    (await prisma.directStream.findUnique({ where: { slug: parentSlug }, select: STREAM_GATE_FIELDS }));
+  if (!stream) return null;
+  const event = eventSlug && parentSlug === stream.slug
+    ? await prisma.directStreamEvent.findUnique({
+        where: { directStreamId_eventSlug: { directStreamId: stream.id, eventSlug } },
+        select: { chatEnabled: true, paywallEnabled: true, allowViewerScoreEdit: true, allowViewerNameEdit: true },
+      })
+    : null;
+  return { parentSlug: stream.slug, stream, event };
+}
+
+/** Chat is for people who may be there: the coach's switch on, and paid on a paywalled game. */
+async function requireChatAccess(
+  req: ViewerAuthRequest,
+  gameId: string,
+  tokenSlug: string,
+  options: { viewerToken?: string; accessToken?: string | null } = {},
+): Promise<void> {
+  const ctx = await chatContext(gameId, tokenSlug);
+  if (!ctx) return;
+  await authorizeParticipant(req, ctx, 'chat', options);
 }
 
 const SendMessageSchema = z.object({
@@ -58,6 +94,7 @@ router.post(
         const viewerId = requireViewerId(req);
         const displayName = req.displayName!;
         const { message } = req.body as z.infer<typeof SendMessageSchema>;
+        await requireChatAccess(req, gameId, req.slug ?? '');
 
         const chatService = getChatService();
         const result = await chatService.sendMessage({
@@ -110,6 +147,10 @@ router.get(
         if (claims.gameId !== gameId) {
           throw new UnauthorizedError('Token not valid for this game');
         }
+
+        // EventSource can't send headers, so the paid entitlement comes as ?access=
+        const access = typeof req.query.access === 'string' ? req.query.access : null;
+        await requireChatAccess(req, gameId, claims.slug, { viewerToken: token, accessToken: access });
 
         // Set SSE headers
         res.setHeader('Content-Type', 'text/event-stream');

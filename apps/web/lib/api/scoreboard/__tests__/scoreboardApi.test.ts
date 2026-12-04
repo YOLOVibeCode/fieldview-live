@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { scoreboardApi } from '../scoreboardApi';
+import { onScoreboardChange, scoreboardApi } from '../scoreboardApi';
 import { ApiError } from '@/lib/api-client';
 import * as apiClientModule from '@/lib/api-client';
 
@@ -224,6 +224,26 @@ describe('ScoreboardApiClient', () => {
       );
     });
 
+    it('hands each live history row to listeners for that board', () => {
+      let changeHandler: ((e: { data: string }) => void) | undefined;
+      mockEventSource.addEventListener.mockImplementation((event: string, handler: (e: { data: string }) => void) => {
+        if (event === 'scoreboard_change') changeHandler = handler;
+      });
+      const mine = vi.fn();
+      const other = vi.fn();
+      const stopMine = onScoreboardChange('test-slug', mine);
+      const stopOther = onScoreboardChange('other-slug', other);
+
+      const stop = scoreboardApi.streamUpdates('test-slug', vi.fn());
+      changeHandler?.({ data: JSON.stringify({ id: 'c-1', field: 'homeScore', editedBy: 'Acel P.' }) });
+
+      expect(mine).toHaveBeenCalledWith(expect.objectContaining({ id: 'c-1', editedBy: 'Acel P.' }));
+      expect(other).not.toHaveBeenCalled();
+      stop();
+      stopMine();
+      stopOther();
+    });
+
     it('should call onUpdate with transformed data and raw response', () => {
       const onUpdate = vi.fn();
       let snapshotHandler: any;
@@ -316,13 +336,16 @@ describe('ScoreboardApiClient', () => {
         clockStartedAt: '2026-11-22T17:40:32.378Z',
       });
 
-      const result = await scoreboardApi.setPeriod('stingquinn/soccer-202611221100-kernow-storm', 2);
+      const result = await scoreboardApi.setPeriod('stingquinn/soccer-202611221100-kernow-storm', 2, {
+        viewerToken: 'viewer-jwt',
+      });
 
       expect(mockApiRequest).toHaveBeenCalledWith(
-        '/api/direct/stingquinn%2Fsoccer-202611221100-kernow-storm/scoreboard',
+        '/api/direct/stingquinn%2Fsoccer-202611221100-kernow-storm/scoreboard/viewer-update',
         expect.objectContaining({
           method: 'POST',
-          body: JSON.stringify({ period: 2 }),
+          headers: expect.objectContaining({ Authorization: 'Bearer viewer-jwt' }),
+          body: JSON.stringify({ viewerToken: 'viewer-jwt', field: 'period', value: 2 }),
         })
       );
       expect(result.period).toBe('2nd Half');
@@ -483,6 +506,69 @@ describe('ScoreboardApiClient', () => {
       const result = await scoreboardApi.fetch('test-slug');
       
       expect(result.time).toBe('-01:05');
+    });
+  });
+
+  describe('crowd access', () => {
+    const board = {
+      id: '123',
+      homeTeamName: 'Tigers',
+      awayTeamName: 'Bears',
+      homeScore: 1,
+      awayScore: 0,
+      homeJerseyColor: '#FFFFFF',
+      awayJerseyColor: '#1D4ED8',
+      clockMode: 'running',
+      clockSeconds: 0,
+      clockStartedAt: null,
+    };
+
+    const saved = new Map<string, string>();
+
+    beforeEach(() => {
+      saved.clear();
+      saved.set('fv_access_tchs', 'ticket-1');
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: {
+          getItem: (k: string) => saved.get(k) ?? null,
+          setItem: (k: string, v: string) => saved.set(k, v),
+          removeItem: (k: string) => saved.delete(k),
+        },
+      });
+    });
+
+    it('sends the saved ticket with every scoreboard write for that stream', async () => {
+      mockApiRequest.mockResolvedValue(board);
+      await scoreboardApi.updateScore('tchs/final', 'home', 2, { viewerToken: 'viewer-jwt' });
+      await scoreboardApi.setClock('tchs', 300, { viewerToken: 'viewer-jwt' });
+      for (const [, options] of mockApiRequest.mock.calls as Array<[string, { headers: Record<string, string> }]>) {
+        expect(options.headers['x-fieldview-access']).toBe('ticket-1');
+        expect(options.headers.Authorization).toBe('Bearer viewer-jwt');
+      }
+    });
+
+    it('does not send a ticket saved for another stream', async () => {
+      mockApiRequest.mockResolvedValue(board);
+      await scoreboardApi.updateScore('other', 'home', 2, { viewerToken: 'viewer-jwt' });
+      const [, options] = mockApiRequest.mock.calls[0] as [string, { headers: Record<string, string> }];
+      expect(options.headers['x-fieldview-access']).toBeUndefined();
+    });
+
+    it('starts and pauses the clock with the viewer token', async () => {
+      mockApiRequest.mockResolvedValue({});
+      await scoreboardApi.runClock('tchs', 'pause', { viewerToken: 'viewer-jwt' });
+      expect(mockApiRequest).toHaveBeenCalledWith(
+        '/api/direct/tchs/scoreboard/clock/pause',
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ viewerToken: 'viewer-jwt' }) }),
+      );
+    });
+
+    it("shows the server's reason when a write is refused", async () => {
+      mockApiRequest.mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'Buy a ticket for this game to take part.'));
+      await expect(scoreboardApi.updateScore('tchs', 'home', 2, { viewerToken: 'v' })).rejects.toThrow(
+        'Buy a ticket for this game to take part.',
+      );
     });
   });
 });

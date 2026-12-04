@@ -1,14 +1,16 @@
-import { SMS_BRAND, SMS_PURPOSE_PHRASE, SMS_SUPPORT_EMAIL } from '@fieldview/data-model';
+import { platformFeePercentLabel, SMS_BRAND, SMS_PURPOSE_PHRASE, SMS_SUPPORT_EMAIL } from '@fieldview/data-model';
 import type { Metadata } from 'next';
 
 import { OperatedBy } from '@/components/OperatedBy';
+import { fetchPlatformFeeBps } from '@/lib/platform-fee';
 
 export const metadata: Metadata = {
   title: 'Terms of Service',
   description: `Terms of service for ${SMS_BRAND}`,
 };
 
-export default function TermsPage() {
+export default async function TermsPage() {
+  const feeLabel = platformFeePercentLabel(await fetchPlatformFeeBps());
   return (
     <main className="mx-auto max-w-3xl px-4 py-10 prose prose-neutral dark:prose-invert" data-testid="page-terms">
       <h1>Terms of Service</h1>
@@ -96,7 +98,7 @@ export default function TermsPage() {
           When a coach turns on a paywall, viewers pay through a checkout page hosted by Stripe for the Noctusoft Store
           (store.noctusoft.com). The coach is the seller. The charge is made on the coach&apos;s own Stripe account.
           FieldView does not store card numbers, CVVs, or other card data, and does not hold the coach&apos;s funds.
-          Noctusoft keeps a platform fee of 10% of the purchase price, collected at the moment of the charge. Stripe
+          Noctusoft keeps a platform fee of {feeLabel} of the purchase price, collected at the moment of the charge. Stripe
           also charges its own processing fees on the coach&apos;s account.
         </p>
         <p>

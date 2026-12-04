@@ -63,7 +63,7 @@ export class LedgerService {
       currency: purchase.currency,
       referenceType: 'purchase',
       referenceId: purchase.id,
-      description: `Platform fee (${platformFeePercentLabel()}): ${split.platformFeeCents / 100} ${purchase.currency}`,
+      description: `Platform fee (${platformFeePercentLabel(purchase.platformFeeBps ?? undefined)}): ${split.platformFeeCents / 100} ${purchase.currency}`,
     });
 
     // 3. Processor fee entry (debit from owner)

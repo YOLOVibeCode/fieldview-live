@@ -17,6 +17,10 @@ vi.mock('../../middleware/auth', () => ({
 
 vi.mock('../../lib/prisma', () => ({ prisma: {} }));
 
+vi.mock('../../services/PlatformFeeService', () => ({
+  platformFees: { getDefaultFeeBps: vi.fn(() => Promise.resolve(500)) },
+}));
+
 const findById = vi.fn();
 const update = vi.fn();
 vi.mock('../../repositories/implementations/OwnerAccountRepository', () => ({
@@ -165,6 +169,16 @@ describe('GET /api/owners/me/payments/status', () => {
       mode: 'live',
     });
     expect(res.body.connectedAt).toEqual(expect.any(String));
+  });
+
+  it("reports the coach's fee rate: their override, else the platform setting", async () => {
+    findById.mockResolvedValue(owner({ marketplaceSellerKey: null }));
+    const platform = await request(app()).get('/api/owners/me/payments/status');
+    expect(platform.body.platformFeeBps).toBe(500);
+
+    findById.mockResolvedValue(owner({ marketplaceSellerKey: null, platformFeeBpsOverride: 0 }));
+    const override = await request(app()).get('/api/owners/me/payments/status');
+    expect(override.body.platformFeeBps).toBe(0);
   });
 
   it('sends a coach whose acceptance is an older version back to the agreement step, without touching the connection', async () => {

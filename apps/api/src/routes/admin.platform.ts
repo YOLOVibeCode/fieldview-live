@@ -8,7 +8,7 @@
 import express, { type Router } from 'express';
 
 import { prisma } from '../lib/prisma';
-import { requireAdminAuth } from '../middleware/adminAuth';
+import { requireAdminAuth, requireSuperAdmin } from '../middleware/adminAuth';
 import { auditLog } from '../middleware/auditLog';
 import type { AuthRequest } from '../middleware/auth';
 import { PlatformRevenueService } from '../services/PlatformRevenueService';
@@ -39,6 +39,7 @@ export function setRevenueService(service: PlatformRevenueService): void {
 router.get(
   '/revenue',
   requireAdminAuth,
+  requireSuperAdmin,
   auditLog({ actionType: 'view_platform_revenue', targetType: 'platform' }),
   (_req: AuthRequest, res, next) => {
     void (async () => {
