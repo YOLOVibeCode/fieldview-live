@@ -245,6 +245,15 @@ describe('MarketplaceStoreService (relay Connect Hub contract)', () => {
     describe('one Stripe session per purchase (Pay → back → Pay)', () => {
       const createdAt = new Date('2026-12-02T18:00:00Z');
 
+      // Pin "now" just after the purchase so the outcome doesn't depend on today's date.
+      beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date(createdAt.getTime() + 60_000));
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
       it('mints the identical link for the same purchase, minutes apart', async () => {
         const relay = fakeRelay({});
         vi.useFakeTimers();
