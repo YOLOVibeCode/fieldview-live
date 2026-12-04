@@ -20,7 +20,16 @@ import {
 } from '@fieldview/data-model';
 import { getScoreboardPubSub, type ScoreboardEvent } from '../lib/scoreboard-pubsub';
 import { NotFoundError, BadRequestError, UnauthorizedError, ForbiddenError, ConflictError } from '../lib/errors';
-import { getOrCreateScopedScoreboard } from '../lib/scoreboard-scope';
+import { getOrCreateScopedScoreboard, type ScopedScoreboard } from '../lib/scoreboard-scope';
+import { getScoreboardChangePubSub } from '../lib/scoreboard-change-pubsub';
+import {
+  authorizeParticipant,
+  bearerToken,
+  COACH_NAME,
+  isStreamAdminToken,
+  type CrowdAction,
+  type Participant,
+} from '../lib/stream-participant';
 import { scoreboardChanges } from '../services/scoreboard-change.service';
 import type { AppendScoreboardChange } from '../services/scoreboard-change.interfaces';
 
@@ -48,13 +57,84 @@ function displayedClock(sport: string, sb: {
   }));
 }
 
-async function noteChange(change: AppendScoreboardChange): Promise<void> {
+/** Records one change in the board's history and sends it live to everyone watching. */
+async function noteChange(scopeKey: string, change: AppendScoreboardChange): Promise<void> {
   try {
-    await scoreboardChanges.append(change);
+    const record = await scoreboardChanges.append(change);
+    if (record) getScoreboardChangePubSub().publish(scopeKey, record);
   } catch (error) {
     logger.error({ error }, 'Failed to record scoreboard change');
   }
 }
+
+/** History context for a change made now: who, and where the game stood. */
+function changeBase(scoped: ScopedScoreboard, editor: Participant) {
+  const sb = scoped.scoreboard;
+  return {
+    scoreboardId: sb.id,
+    matchClockLabel: displayedClock(scoped.stream.sport, sb),
+    periodLabel: periodLabeler.formatPeriod(scoped.stream.sport, sb.period ?? 1, sb.periodDetail),
+    editedBy: editor.displayName,
+    viewerIdentityId: editor.viewerId,
+  };
+}
+
+type EditorAction = CrowdAction | 'coach_only';
+
+/**
+ * Who is making this change. The coach (stream admin JWT) or the scorekeeper
+ * (the board's producer password, when one is set) may do anything. Otherwise
+ * the caller must pass the crowd gate for the action: coach's switch on, signed
+ * in for this game, and paid when the game is paywalled. Clock reset and full
+ * board edits are coach-only.
+ */
+async function resolveEditor(req: Request, scoped: ScopedScoreboard, action: EditorAction): Promise<Participant> {
+  if (isStreamAdminToken(bearerToken(req), scoped.parentSlug)) {
+    return { kind: 'coach', displayName: COACH_NAME, viewerId: null };
+  }
+
+  const body = (req.body ?? {}) as { producerPassword?: unknown; viewerToken?: unknown };
+  const hash = scoped.scoreboard.producerPassword;
+  if (hash && typeof body.producerPassword === 'string' && body.producerPassword) {
+    if (await comparePassword(body.producerPassword, hash)) {
+      return { kind: 'coach', displayName: 'Scorekeeper', viewerId: null };
+    }
+    throw new UnauthorizedError('Invalid password');
+  }
+
+  if (action === 'coach_only') {
+    throw new UnauthorizedError('Only the coach can do that.');
+  }
+
+  const participant = await authorizeParticipant(
+    req,
+    { parentSlug: scoped.parentSlug, stream: scoped.stream, event: scoped.event },
+    action,
+    { viewerToken: typeof body.viewerToken === 'string' ? body.viewerToken : null },
+  );
+  return participant;
+}
+
+interface EditorLocals {
+  scoped: ScopedScoreboard;
+  editor: Participant;
+}
+
+function editorFor(action: EditorAction) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    void (async () => {
+      const scoped = await getOrCreateScopedScoreboard(req.params.slug);
+      const editor = await resolveEditor(req, scoped, action);
+      Object.assign(res.locals, { scoped, editor } satisfies EditorLocals);
+      next();
+    })().catch((error: unknown) => {
+      logger.warn({ error, slug: req.params.slug, action }, 'Scoreboard change refused');
+      next(error);
+    });
+  };
+}
+
+const locals = (res: Response) => res.locals as unknown as EditorLocals;
 
 function defaultScoreboardTeamNames(stream: {
   scoreboardHomeTeam: string | null;
@@ -187,10 +267,18 @@ router.get('/:slug/scoreboard/stream', (req: Request, res: Response) => {
         res.write(`event: scoreboard_snapshot\n`);
         res.write(`data: ${JSON.stringify(snapshot)}\n\n`);
       }
-      unsubscribe = getScoreboardPubSub().subscribe(slug, (data) => {
+      const unsubscribeBoard = getScoreboardPubSub().subscribe(slug, (data) => {
         res.write(`event: scoreboard_update\n`);
         res.write(`data: ${JSON.stringify(data)}\n\n`);
       });
+      const unsubscribeChanges = getScoreboardChangePubSub().subscribe(slug, (change) => {
+        res.write(`event: scoreboard_change\n`);
+        res.write(`data: ${JSON.stringify(change)}\n\n`);
+      });
+      unsubscribe = () => {
+        unsubscribeBoard();
+        unsubscribeChanges();
+      };
     } catch (error) {
       logger.error({ error, slug: req.params.slug }, 'Failed to open scoreboard stream');
     }
@@ -227,73 +315,78 @@ router.post('/:slug/scoreboard/validate', async (req: Request, res: Response, ne
   }
 });
 
-/**
- * Middleware: Validate producer access
- * Allows if: (1) Admin JWT, (2) Correct producer password, (3) No password set
- */
-async function validateProducerAccess(req: Request, res: Response, next: NextFunction) {
-  try {
-    const scoped = await getOrCreateScopedScoreboard(req.params.slug);
-    const slug = scoped.scopeKey;
-    const stream = scoped.stream;
+/** The board as the producer panel and viewer-update return it. */
+function boardResponse(sb: {
+  id: string;
+  homeTeamName: string;
+  awayTeamName: string;
+  homeJerseyColor: string;
+  awayJerseyColor: string;
+  homeScore: number;
+  awayScore: number;
+  clockMode: string;
+  clockSeconds: number;
+  clockStartedAt: Date | null;
+  isVisible: boolean;
+  position: string;
+  lastEditedBy: string | null;
+  lastEditedAt: Date | null;
+}) {
+  return {
+    id: sb.id,
+    homeTeamName: sb.homeTeamName,
+    awayTeamName: sb.awayTeamName,
+    homeJerseyColor: sb.homeJerseyColor,
+    awayJerseyColor: sb.awayJerseyColor,
+    homeScore: sb.homeScore,
+    awayScore: sb.awayScore,
+    clockMode: sb.clockMode,
+    clockSeconds: sb.clockSeconds,
+    clockStartedAt: sb.clockStartedAt?.toISOString() ?? null,
+    isVisible: sb.isVisible,
+    position: sb.position,
+    lastEditedBy: sb.lastEditedBy,
+    lastEditedAt: sb.lastEditedAt?.toISOString() ?? null,
+  };
+}
 
-    if (!stream.scoreboard) {
-      throw new NotFoundError('Scoreboard not found');
-    }
+const LOGGED_FIELDS = ['homeScore', 'awayScore', 'homeTeamName', 'awayTeamName', 'period'] as const;
+type LoggedField = (typeof LOGGED_FIELDS)[number];
 
-    // Try to extract admin JWT if present
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      try {
-        const token = authHeader.substring(7);
-        const { verifyAdminJwt } = await import('../lib/admin-jwt');
-        const decoded = verifyAdminJwt(token);
-        
-        if (decoded && decoded.role === 'admin' && decoded.slug.toLowerCase() === scoped.parentSlug) {
-          req.admin = decoded;
-          return next(); // Admin always allowed
-        }
-      } catch {
-        // Invalid/expired token, continue to password check
-      }
-    }
-
-    // Check if producer password is set
-    const { scoreboard } = stream;
-    if (!scoreboard.producerPassword) {
-      return next(); // No password = open access
-    }
-
-    // Password is set, validate it
-    const { producerPassword } = req.body;
-
-    if (!producerPassword) {
-      throw new UnauthorizedError('Producer password required');
-    }
-
-    const isValid = await comparePassword(producerPassword, scoreboard.producerPassword);
-
-    if (!isValid) {
-      throw new UnauthorizedError('Invalid password');
-    }
-
-    next();
-  } catch (error) {
-    logger.error({ error, slug: req.params.slug }, 'Producer access validation failed');
-    next(error);
+/** History rows for the score, name and half fields a write changed. */
+async function noteFieldChanges(
+  scoped: ScopedScoreboard,
+  editor: Participant,
+  next: Partial<Record<LoggedField, string | number | null | undefined>>,
+): Promise<void> {
+  const before = scoped.scoreboard;
+  const sport = scoped.stream.sport;
+  for (const field of LOGGED_FIELDS) {
+    const value = next[field];
+    if (value === undefined || value === null) continue;
+    const fromValue = field === 'period'
+      ? periodLabeler.formatPeriod(sport, before.period ?? 1, before.periodDetail)
+      : String(before[field]);
+    const toValue = field === 'period'
+      ? periodLabeler.formatPeriod(sport, Number(value), before.periodDetail)
+      : String(value);
+    await noteChange(scoped.scopeKey, {
+      ...changeBase(scoped, editor),
+      ...(field === 'period' ? { periodLabel: toValue } : {}),
+      field,
+      fromValue,
+      toValue,
+    });
   }
 }
 
 /**
  * POST /api/direct/:slug/scoreboard
- * Update scoreboard fields
- * Access: Admin JWT OR correct producer password OR open (if no password)
+ * Full board edit (names, colours, visibility, score, half). Coach or scorekeeper only.
  */
-router.post('/:slug/scoreboard', validateProducerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/:slug/scoreboard', editorFor('coach_only'), async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const scoped = await getOrCreateScopedScoreboard(req.params.slug);
-    const slug = scoped.scopeKey;
-    const stream = scoped.stream;
+    const { scoped, editor } = locals(res);
     const validation = UpdateGameScoreboardSchema.safeParse(req.body);
     if (!validation.success) {
       const firstError = validation.error.errors[0];
@@ -301,37 +394,22 @@ router.post('/:slug/scoreboard', validateProducerAccess, async (req: Request, re
       throw new BadRequestError(errorMessage, validation.error.errors);
     }
 
-    // Remove producerPassword from update data (it's only for validation)
-    const { producerPassword, ...updateData } = validation.data;
+    // producerPassword only proves access; lastEditedBy comes from who signed in.
+    const { producerPassword: _password, lastEditedBy: _claimedEditor, ...updateData } = validation.data;
 
-    // Update scoreboard
     const updatedScoreboard = await prisma.gameScoreboard.update({
-      where: { id: stream.scoreboard.id },
+      where: { id: scoped.scoreboard.id },
       data: {
         ...updateData,
+        lastEditedBy: editor.displayName,
         lastEditedAt: new Date(),
       },
     });
 
-    // Broadcast to SSE subscribers
-    getScoreboardPubSub().publish(slug, toScoreboardEvent(updatedScoreboard, stream.sport));
+    await noteFieldChanges(scoped, editor, updateData);
+    getScoreboardPubSub().publish(scoped.scopeKey, toScoreboardEvent(updatedScoreboard, scoped.stream.sport));
 
-    res.json({
-      id: updatedScoreboard.id,
-      homeTeamName: updatedScoreboard.homeTeamName,
-      awayTeamName: updatedScoreboard.awayTeamName,
-      homeJerseyColor: updatedScoreboard.homeJerseyColor,
-      awayJerseyColor: updatedScoreboard.awayJerseyColor,
-      homeScore: updatedScoreboard.homeScore,
-      awayScore: updatedScoreboard.awayScore,
-      clockMode: updatedScoreboard.clockMode,
-      clockSeconds: updatedScoreboard.clockSeconds,
-      clockStartedAt: updatedScoreboard.clockStartedAt?.toISOString() ?? null,
-      isVisible: updatedScoreboard.isVisible,
-      position: updatedScoreboard.position,
-      lastEditedBy: updatedScoreboard.lastEditedBy,
-      lastEditedAt: updatedScoreboard.lastEditedAt?.toISOString() ?? null,
-    });
+    res.json(boardResponse(updatedScoreboard));
   } catch (error) {
     logger.error({ error, slug: req.params.slug }, 'Failed to update scoreboard');
     next(error);
@@ -340,20 +418,13 @@ router.post('/:slug/scoreboard', validateProducerAccess, async (req: Request, re
 
 /**
  * POST /api/direct/:slug/scoreboard/clock/start
- * Start or resume game clock
+ * Start or resume the clock. Coach, scorekeeper, or the paid crowd when the coach allows it.
  */
-router.post('/:slug/scoreboard/clock/start', validateProducerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/:slug/scoreboard/clock/start', editorFor('clock'), async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const scoped = await getOrCreateScopedScoreboard(req.params.slug);
-    const slug = scoped.scopeKey;
-    const stream = scoped.stream;
-
-    if (!stream.scoreboard) {
-      throw new NotFoundError('Scoreboard not found');
-    }
-
+    const { scoped, editor } = locals(res);
+    const { scoreboard, stream } = scoped;
     const now = new Date();
-    const { scoreboard } = stream;
 
     // If paused, resume from current clockSeconds; if stopped, seed from sport catalog
     let currentSeconds: number;
@@ -373,10 +444,18 @@ router.post('/:slug/scoreboard/clock/start', validateProducerAccess, async (req:
         clockMode: 'running',
         clockStartedAt: now,
         clockSeconds: currentSeconds,
+        lastEditedBy: editor.displayName,
+        lastEditedAt: now,
       },
     });
 
-    getScoreboardPubSub().publish(slug, toScoreboardEvent(updatedScoreboard, stream.sport));
+    await noteChange(scoped.scopeKey, {
+      ...changeBase(scoped, editor),
+      field: 'clock_start',
+      fromValue: displayedClock(stream.sport, scoreboard),
+      toValue: formatClock(currentSeconds),
+    });
+    getScoreboardPubSub().publish(scoped.scopeKey, toScoreboardEvent(updatedScoreboard, stream.sport));
 
     res.json({
       clockMode: updatedScoreboard.clockMode,
@@ -391,46 +470,43 @@ router.post('/:slug/scoreboard/clock/start', validateProducerAccess, async (req:
 
 /**
  * POST /api/direct/:slug/scoreboard/clock/pause
- * Pause game clock
+ * Pause the clock. Coach, scorekeeper, or the paid crowd when the coach allows it.
  */
-router.post('/:slug/scoreboard/clock/pause', validateProducerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/:slug/scoreboard/clock/pause', editorFor('clock'), async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const scoped = await getOrCreateScopedScoreboard(req.params.slug);
-    const slug = scoped.scopeKey;
-    const stream = scoped.stream;
-
-    if (!stream.scoreboard) {
-      throw new NotFoundError('Scoreboard not found');
-    }
-
-    const { scoreboard } = stream;
+    const { scoped, editor } = locals(res);
+    const { scoreboard, stream } = scoped;
 
     // Resolve current clock value respecting sport direction (up/down/none)
     let finalSeconds = scoreboard.clockSeconds;
     if (scoreboard.clockMode === 'running' && scoreboard.clockStartedAt) {
-      let clockDirection: 'up' | 'down' | 'none' = 'up';
-      try {
-        clockDirection = sportRegistry.getSport(stream.sport).clock.mode;
-      } catch { /* default up */ }
-
       finalSeconds = resolveClockSeconds({
         mode: 'running',
-        clockDirection,
+        clockDirection: clockDirectionFor(stream.sport),
         clockSeconds: scoreboard.clockSeconds,
         clockStartedAt: scoreboard.clockStartedAt,
       });
     }
 
+    const now = new Date();
     const updatedScoreboard = await prisma.gameScoreboard.update({
       where: { id: scoreboard.id },
       data: {
         clockMode: 'paused',
         clockSeconds: finalSeconds,
         clockStartedAt: null,
+        lastEditedBy: editor.displayName,
+        lastEditedAt: now,
       },
     });
 
-    getScoreboardPubSub().publish(slug, toScoreboardEvent(updatedScoreboard, stream.sport));
+    await noteChange(scoped.scopeKey, {
+      ...changeBase(scoped, editor),
+      field: 'clock_pause',
+      fromValue: displayedClock(stream.sport, scoreboard),
+      toValue: formatClock(finalSeconds),
+    });
+    getScoreboardPubSub().publish(scoped.scopeKey, toScoreboardEvent(updatedScoreboard, stream.sport));
 
     res.json({
       clockMode: updatedScoreboard.clockMode,
@@ -445,33 +521,37 @@ router.post('/:slug/scoreboard/clock/pause', validateProducerAccess, async (req:
 
 /**
  * POST /api/direct/:slug/scoreboard/clock/reset
- * Reset clock to 00:00
+ * Reset the clock. Coach or scorekeeper only.
  */
-router.post('/:slug/scoreboard/clock/reset', validateProducerAccess, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/:slug/scoreboard/clock/reset', editorFor('coach_only'), async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const scoped = await getOrCreateScopedScoreboard(req.params.slug);
-    const slug = scoped.scopeKey;
-    const stream = scoped.stream;
-
-    if (!stream.scoreboard) {
-      throw new NotFoundError('Scoreboard not found');
-    }
+    const { scoped, editor } = locals(res);
+    const { scoreboard, stream } = scoped;
 
     let seedSeconds = 0;
     try {
       seedSeconds = seedClockSeconds(sportRegistry.getSport(stream.sport));
     } catch { /* default 0 */ }
 
+    const now = new Date();
     const updatedScoreboard = await prisma.gameScoreboard.update({
-      where: { id: stream.scoreboard.id },
+      where: { id: scoreboard.id },
       data: {
         clockMode: 'stopped',
         clockSeconds: seedSeconds,
         clockStartedAt: null,
+        lastEditedBy: editor.displayName,
+        lastEditedAt: now,
       },
     });
 
-    getScoreboardPubSub().publish(slug, toScoreboardEvent(updatedScoreboard, stream.sport));
+    await noteChange(scoped.scopeKey, {
+      ...changeBase(scoped, editor),
+      field: 'clock_reset',
+      fromValue: displayedClock(stream.sport, scoreboard),
+      toValue: formatClock(seedSeconds),
+    });
+    getScoreboardPubSub().publish(scoped.scopeKey, toScoreboardEvent(updatedScoreboard, stream.sport));
 
     res.json({
       clockMode: updatedScoreboard.clockMode,
@@ -509,13 +589,10 @@ router.get('/:slug/scoreboard/changes', async (req: Request, res: Response, next
  * POST /api/direct/:slug/scoreboard/clock/set
  * Set the match clock to a linesman time and run from that instant.
  */
-router.post('/:slug/scoreboard/clock/set', validateProducerAccess, async (req: Request, res: Response, next: NextFunction) => {
-  let slug = req.params.slug;
-
+router.post('/:slug/scoreboard/clock/set', editorFor('clock'), async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const scoped = await getOrCreateScopedScoreboard(req.params.slug);
-    slug = scoped.scopeKey;
-    const stream = scoped.stream;
+    const { scoped, editor } = locals(res);
+    const { stream, scoreboard } = scoped;
     const validation = SetClockSchema.safeParse(req.body);
     if (!validation.success) {
       const firstError = validation.error.errors[0];
@@ -525,28 +602,26 @@ router.post('/:slug/scoreboard/clock/set', validateProducerAccess, async (req: R
 
     const now = new Date();
     const updatedScoreboard = await prisma.gameScoreboard.update({
-      where: { id: stream.scoreboard.id },
+      where: { id: scoreboard.id },
       data: {
         clockMode: 'running',
         clockSeconds: validation.data.clockSeconds,
         clockStartedAt: now,
-        lastEditedBy: 'Sideline',
+        lastEditedBy: editor.displayName,
         lastEditedAt: now,
       },
     });
 
-    await noteChange({
-      scoreboardId: stream.scoreboard.id,
+    await noteChange(scoped.scopeKey, {
+      ...changeBase(scoped, editor),
       field: 'clock',
-      fromValue: displayedClock(stream.sport, stream.scoreboard),
+      fromValue: displayedClock(stream.sport, scoreboard),
       toValue: formatClock(validation.data.clockSeconds),
       matchClockLabel: formatClock(validation.data.clockSeconds),
-      periodLabel: periodLabeler.formatPeriod(stream.sport, stream.scoreboard.period ?? 1, stream.scoreboard.periodDetail),
-      editedBy: 'Sideline',
     });
 
     const event = toScoreboardEvent(updatedScoreboard, stream.sport);
-    getScoreboardPubSub().publish(slug, event);
+    getScoreboardPubSub().publish(scoped.scopeKey, event);
 
     res.json({
       ...event,
@@ -611,146 +686,78 @@ router.post('/:slug/scoreboard/setup', adminJwtAuth, async (req: Request, res: R
 });
 
 /**
- * POST /api/direct/:slug/scoreboard/viewer-update
- * Viewer scoreboard update (requires registration & admin permission)
- * Access: Registered viewer with valid token
+ * POST /api/direct/:slug/scoreboard/viewer-update  { field, value, viewerToken? }
+ * One field at a time from the watch page: score, team name or half.
+ * Access: the coach, or a signed-in viewer who passes the crowd gate
+ * (coach's switch on, and paid when the game is paywalled). A guest may
+ * change the score only when the coach allows anonymous score edits.
  */
+const VIEWER_FIELDS: Record<string, CrowdAction> = {
+  homeScore: 'score',
+  awayScore: 'score',
+  homeTeamName: 'teamName',
+  awayTeamName: 'teamName',
+  period: 'period',
+};
+
+function sanitizeViewerValue(field: string, value: unknown): number | string {
+  if (field === 'homeScore' || field === 'awayScore') {
+    const score = parseInt(String(value), 10);
+    if (isNaN(score) || score < 0 || score > 999) {
+      throw new BadRequestError('Score must be between 0 and 999');
+    }
+    return score;
+  }
+  if (field === 'period') {
+    const period = Number(value);
+    if (!Number.isInteger(period) || period < 1 || period > 99) {
+      throw new BadRequestError('Half must be a whole number from 1 to 99');
+    }
+    return period;
+  }
+  const name = typeof value === 'string' ? value.trim() : '';
+  if (name.length === 0 || name.length > 30) {
+    throw new BadRequestError('Team name must be 1-30 characters');
+  }
+  return name;
+}
+
 router.post('/:slug/scoreboard/viewer-update', async (req: Request, res: Response, next: NextFunction) => {
-  let slug = req.params.slug;
-  const { viewerToken, field, value } = req.body;
+  const { field, value } = (req.body ?? {}) as { field?: string; value?: unknown };
 
   try {
     if (!field || value === undefined) {
       throw new BadRequestError('Field and value required');
     }
-
-    // Validate field name
-    const allowedFields = ['homeScore', 'awayScore', 'homeTeamName', 'awayTeamName'];
-    if (!allowedFields.includes(field)) {
+    const action = VIEWER_FIELDS[field];
+    if (!action) {
       throw new BadRequestError('Invalid field');
     }
 
     const scoped = await getOrCreateScopedScoreboard(req.params.slug);
-    slug = scoped.scopeKey;
-    const stream = scoped.stream;
-
-    if (!stream.scoreboard) {
-      throw new NotFoundError('Scoreboard not found');
-    }
-
-    // Check for admin JWT — admins bypass viewer permission checks
-    let isAdmin = false;
-    const authHeader = req.headers.authorization;
-    if (authHeader?.startsWith('Bearer ')) {
-      try {
-        const { verifyAdminJwt } = await import('../lib/admin-jwt');
-        const decoded = verifyAdminJwt(authHeader.substring(7));
-        if (decoded && decoded.role === 'admin' && decoded.slug.toLowerCase() === scoped.parentSlug) {
-          isAdmin = true;
-        }
-      } catch {
-        // Invalid/expired admin token — fall through to normal checks
-      }
-    }
-
-    // Check if viewer editing is enabled (admins bypass)
-    const isScoreField = field === 'homeScore' || field === 'awayScore';
-    const isNameField = field === 'homeTeamName' || field === 'awayTeamName';
-
-    if (!isAdmin && isScoreField && !stream.allowViewerScoreEdit) {
-      throw new ForbiddenError('Viewer score editing is disabled');
-    }
-
-    if (!isAdmin && isNameField && !stream.allowViewerNameEdit) {
-      throw new ForbiddenError('Viewer name editing is disabled');
-    }
-
-    // Auth check: require viewerToken unless anonymous editing is enabled or admin
-    const isAnonymousAllowed = isScoreField && stream.allowAnonymousScoreEdit;
-    if (!isAdmin && !viewerToken && !isAnonymousAllowed) {
-      throw new UnauthorizedError('Viewer token required');
-    }
-
-    const viewerName = isAdmin ? 'Admin' : (viewerToken ? 'Viewer' : 'Guest');
-
-    // Rate limiting check (simple in-memory implementation)
-    // TODO: Implement proper Redis-based rate limiting
-    const rateLimitKey = `viewer-scoreboard-${slug}-${viewerToken}`;
-    // Skip rate limit check for now - implement in production
-
-    // Validate and sanitize value based on field type
-    let sanitizedValue: number | string = value;
-    if (isScoreField) {
-      const score = parseInt(value as string, 10);
-      if (isNaN(score) || score < 0 || score > 999) {
-        throw new BadRequestError('Score must be between 0 and 999');
-      }
-      sanitizedValue = score;
-    }
-
-    if (isNameField) {
-      const name = value as string;
-      if (!name || name.trim().length === 0 || name.length > 30) {
-        throw new BadRequestError('Team name must be 1-30 characters');
-      }
-      sanitizedValue = name.trim();
-    }
-
-    // Update scoreboard
-    const updateData: any = {
-      [field]: sanitizedValue,
-      lastEditedBy: viewerName,
-      lastEditedAt: new Date(),
-    };
+    const editor = await resolveEditor(req, scoped, action);
+    const sanitizedValue = sanitizeViewerValue(field, value);
 
     const updatedScoreboard = await prisma.gameScoreboard.update({
-      where: { id: stream.scoreboard.id },
-      data: updateData,
+      where: { id: scoped.scoreboard.id },
+      data: {
+        [field]: sanitizedValue,
+        lastEditedBy: editor.displayName,
+        lastEditedAt: new Date(),
+      },
     });
 
-    if (isScoreField) {
-      await noteChange({
-        scoreboardId: stream.scoreboard.id,
-        field: field as 'homeScore' | 'awayScore',
-        fromValue: String(stream.scoreboard[field as 'homeScore' | 'awayScore']),
-        toValue: String(sanitizedValue),
-        matchClockLabel: displayedClock(stream.sport, stream.scoreboard),
-        periodLabel: periodLabeler.formatPeriod(stream.sport, stream.scoreboard.period ?? 1, stream.scoreboard.periodDetail),
-        editedBy: viewerName,
-      });
-    }
+    await noteFieldChanges(scoped, editor, { [field]: sanitizedValue });
+    const event = toScoreboardEvent(updatedScoreboard, scoped.stream.sport);
+    getScoreboardPubSub().publish(scoped.scopeKey, event);
 
-    // Broadcast to SSE subscribers
-    getScoreboardPubSub().publish(slug, toScoreboardEvent(updatedScoreboard, stream.sport));
+    logger.info({ slug: scoped.scopeKey, field, editor: editor.kind }, 'Viewer updated scoreboard');
 
-    logger.info({
-      slug,
-      field,
-      value,
-      viewerName,
-    }, 'Viewer updated scoreboard');
-
-    res.json({
-      id: updatedScoreboard.id,
-      homeTeamName: updatedScoreboard.homeTeamName,
-      awayTeamName: updatedScoreboard.awayTeamName,
-      homeJerseyColor: updatedScoreboard.homeJerseyColor,
-      awayJerseyColor: updatedScoreboard.awayJerseyColor,
-      homeScore: updatedScoreboard.homeScore,
-      awayScore: updatedScoreboard.awayScore,
-      clockMode: updatedScoreboard.clockMode,
-      clockSeconds: updatedScoreboard.clockSeconds,
-      clockStartedAt: updatedScoreboard.clockStartedAt?.toISOString() ?? null,
-      isVisible: updatedScoreboard.isVisible,
-      position: updatedScoreboard.position,
-      lastEditedBy: updatedScoreboard.lastEditedBy,
-      lastEditedAt: updatedScoreboard.lastEditedAt?.toISOString() ?? null,
-    });
+    res.json({ ...boardResponse(updatedScoreboard), period: event.period, periodLabel: event.periodLabel });
   } catch (error) {
-    logger.error({ error, slug: req.params.slug }, 'Failed to update scoreboard (viewer)');
+    logger.warn({ error, slug: req.params.slug, field }, 'Viewer scoreboard update refused or failed');
     next(error);
   }
 });
 
 export default router;
-

@@ -24,6 +24,7 @@ import { validateRequest } from '../middleware/validation';
 import { OwnerAccountRepository } from '../repositories/implementations/OwnerAccountRepository';
 import type { IMarketplaceStoreOnboarding, MarketplaceSellerStatus } from '../services/MarketplaceStoreService';
 import { MarketplaceStoreService } from '../services/MarketplaceStoreService';
+import { platformFees } from '../services/PlatformFeeService';
 
 const router = express.Router();
 const APP_URL = process.env.APP_URL || 'http://localhost:4300';
@@ -148,6 +149,8 @@ router.get('/me/payments/status', requireOwnerAuth, (req: AuthRequest, res, next
         agreementCurrentVersion: AGREEMENT_VERSION,
         agreementAcceptedAt: relay?.agreementAcceptedAt ?? null,
         mode: relay?.mode ?? null,
+        // FieldView's fee on this coach's sales (basis points): their override, else the platform setting.
+        platformFeeBps: owner.platformFeeBpsOverride ?? (await platformFees.getDefaultFeeBps()),
       });
     } catch (error) {
       next(error);

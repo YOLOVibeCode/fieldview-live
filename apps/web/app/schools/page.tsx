@@ -1,15 +1,18 @@
+import { platformFeePercentLabel } from '@fieldview/data-model';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { PublicHeader } from '@/components/PublicHeader';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { fetchPlatformFeeBps } from '@/lib/platform-fee';
 
 export const metadata: Metadata = {
   title: 'For schools',
   description: 'Record a school game, hand parents one watch link, and raise money with pay-per-view.',
 };
 
-export default function SchoolsPage() {
+export default async function SchoolsPage() {
+  const feeLabel = platformFeePercentLabel(await fetchPlatformFeeBps());
   return (
     <div className="min-h-screen flex flex-col" data-testid="page-schools">
       <PublicHeader />
@@ -65,7 +68,7 @@ export default function SchoolsPage() {
               </p>
               <p data-testid="text-paid-split">
                 Parents pay through Stripe. The school (the coach&apos;s connected account) is the seller and gets the
-                money directly. FieldView takes a 10% platform fee, does not hold the money, and does not store card
+                money directly. FieldView takes a {feeLabel} platform fee, does not hold the money, and does not store card
                 numbers.
               </p>
               <p data-testid="text-first-game-free">

@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ACCESS_TOKEN_HEADER,
   accessHeaders,
+  accessTokenForSlug,
+  accessTokenForViewerToken,
   captureAccessToken,
   clearAccessToken,
   getAccessToken,
@@ -109,5 +111,27 @@ describe('accessHeaders', () => {
 
   it('sends nothing for an anonymous viewer', () => {
     expect(accessHeaders(null, null)).toEqual({});
+  });
+});
+
+describe('ticket lookup for chat and scoreboard writes', () => {
+  const jwtFor = (claims: object) =>
+    `header.${btoa(JSON.stringify(claims)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')}.sig`;
+
+  it("finds the parent stream's ticket from a stream or event slug", () => {
+    store.set('fv_access_tchs', 'ticket-1');
+    expect(accessTokenForSlug('tchs')).toBe('ticket-1');
+    expect(accessTokenForSlug('TCHS/final')).toBe('ticket-1');
+    expect(accessTokenForSlug('tchs%2Ffinal')).toBe('ticket-1');
+    expect(accessTokenForSlug('other')).toBeNull();
+    expect(accessTokenForSlug(null)).toBeNull();
+  });
+
+  it("finds the ticket for the stream a viewer token was issued for", () => {
+    store.set('fv_access_tchs', 'ticket-1');
+    expect(accessTokenForViewerToken(jwtFor({ slug: 'tchs/final', viewerId: 'v' }))).toBe('ticket-1');
+    expect(accessTokenForViewerToken(jwtFor({ slug: 'other' }))).toBeNull();
+    expect(accessTokenForViewerToken('not-a-jwt')).toBeNull();
+    expect(accessTokenForViewerToken(null)).toBeNull();
   });
 });

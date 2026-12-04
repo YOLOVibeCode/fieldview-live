@@ -1,5 +1,6 @@
 'use client';
 
+import { platformFeePercentLabel } from '@fieldview/data-model';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -247,7 +248,9 @@ function PaymentsInner() {
               <CardContent className="space-y-4">
                 <ul className="list-disc pl-5 space-y-1 text-sm text-muted-foreground">
                   <li>Viewers pay on the Noctusoft Store. Each payment settles to your own payout account, never to FieldView.</li>
-                  <li>FieldView keeps a 10% platform fee on each sale. Card processing fees come out of your side.</li>
+                  <li data-testid="text-platform-fee">
+                    FieldView keeps a {status?.platformFeeBps != null ? platformFeePercentLabel(status.platformFeeBps) : ''} platform fee on each sale. Card processing fees come out of your side.
+                  </li>
                   <li>Refunds and disputes are handled on your account; a full refund ends the viewer&apos;s access.</li>
                 </ul>
                 <a

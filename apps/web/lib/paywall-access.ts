@@ -64,3 +64,25 @@ export function accessHeaders(accessToken: string | null, adminJwt?: string | nu
   if (adminJwt) headers.Authorization = `Bearer ${adminJwt}`;
   return headers;
 }
+
+/** The saved entitlement token for a stream key (`parent` or `parent/event`). */
+export function accessTokenForSlug(slug: string | null | undefined): string | null {
+  const parent = decodeURIComponent(slug ?? '').split('/')[0]?.toLowerCase();
+  return parent ? getAccessToken(parent) : null;
+}
+
+/**
+ * The saved entitlement token for the stream a viewer token was issued for.
+ * Reads the token's `slug` claim without verifying it: the server verifies both.
+ */
+export function accessTokenForViewerToken(viewerToken: string | null | undefined): string | null {
+  const payload = viewerToken?.split('.')[1];
+  if (!payload) return null;
+  try {
+    const json = atob(payload.replace(/-/g, '+').replace(/_/g, '/'));
+    const slug = (JSON.parse(json) as { slug?: unknown }).slug;
+    return typeof slug === 'string' ? accessTokenForSlug(slug) : null;
+  } catch {
+    return null;
+  }
+}

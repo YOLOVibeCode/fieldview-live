@@ -7,7 +7,8 @@
 import express, { type Router } from 'express';
 import { z } from 'zod';
 
-import { BadRequestError, NotFoundError, ForbiddenError } from '../lib/errors';
+import { BadRequestError, ConflictError, NotFoundError, ForbiddenError, UnauthorizedError } from '../lib/errors';
+import { streamAccessCredentials } from '../lib/stream-entitlement';
 import { prisma } from '../lib/prisma';
 import { validateRequest } from '../middleware/validation';
 import { generateViewerToken, formatDisplayName } from '../lib/viewer-jwt';
@@ -349,6 +350,90 @@ router.post(
     })();
   }
 );
+
+/**
+ * POST /api/public/direct/:slug/viewer/from-entitlement   (header x-fieldview-access)
+ *
+ * One sign-up after paying: the buyer gave their name and email at checkout, so the
+ * paid entitlement signs them in to chat and the scoreboard without a second form.
+ * Returns the same shape as /viewer/unlock. 409 when checkout had no name (the page
+ * then shows the usual sign-up form).
+ */
+router.post('/direct/:slug/viewer/from-entitlement', (req, res, next) => {
+  void (async () => {
+    try {
+      const { slug } = req.params;
+      if (!slug) throw new BadRequestError('Slug is required');
+      const { parentSlug, eventSlug } = parseDirectKey(slug);
+
+      const { accessToken } = streamAccessCredentials(req);
+      if (!accessToken) throw new UnauthorizedError('A ticket is required.');
+
+      const directStream = await prisma.directStream.findUnique({
+        where: { slug: parentSlug },
+        select: { id: true, title: true, ownerAccountId: true, scheduledStartAt: true, priceInCents: true },
+      });
+      if (!directStream) throw new NotFoundError('Stream not found');
+
+      if (eventSlug) {
+        const event = await prisma.directStreamEvent.findUnique({
+          where: { directStreamId_eventSlug: { directStreamId: directStream.id, eventSlug } },
+          select: { id: true },
+        });
+        if (!event) throw new NotFoundError('Stream event not found');
+      }
+
+      const entitlement = await prisma.entitlement.findUnique({
+        where: { tokenId: accessToken },
+        select: {
+          status: true,
+          validTo: true,
+          purchase: {
+            select: {
+              directStreamId: true,
+              viewer: { select: { id: true, email: true, firstName: true, lastName: true } },
+            },
+          },
+        },
+      });
+      const valid =
+        entitlement?.status === 'active' &&
+        entitlement.validTo >= new Date() &&
+        entitlement.purchase.directStreamId === directStream.id;
+      if (!valid) throw new UnauthorizedError('This ticket is not valid for this game.');
+
+      const viewer = entitlement.purchase.viewer;
+      if (!viewer.firstName?.trim()) {
+        throw new ConflictError('Enter your name to join the chat.', { reason: 'name_required' });
+      }
+
+      const gameId = await ensureGameForDirectStream(parentSlug, directStream);
+
+      try {
+        await prisma.directStreamRegistration.create({
+          data: { directStreamId: directStream.id, viewerIdentityId: viewer.id, wantsReminders: false },
+        });
+      } catch (error) {
+        const code = typeof error === 'object' && error !== null && 'code' in error ? (error as { code: unknown }).code : undefined;
+        if (code !== 'P2002') throw error;
+      }
+      await prisma.viewerIdentity.update({ where: { id: viewer.id }, data: { lastSeenAt: new Date() } });
+
+      const displayName = formatDisplayName(viewer.firstName, viewer.lastName ?? '');
+      const viewerToken = generateViewerToken({ viewerId: viewer.id, gameId, slug, displayName });
+
+      logger.info({ viewerId: viewer.id, gameId, slug }, 'Paid viewer signed in from entitlement');
+
+      res.json({
+        viewerToken,
+        viewer: { id: viewer.id, email: viewer.email, displayName, firstName: viewer.firstName, lastName: viewer.lastName ?? '' },
+        gameId,
+      });
+    } catch (error) {
+      next(error);
+    }
+  })();
+});
 
 export function createDirectViewerRouter(): Router {
   return router;

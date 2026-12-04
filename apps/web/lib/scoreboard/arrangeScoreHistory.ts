@@ -18,7 +18,7 @@ export function arrangeScoreHistory(changes: ScoreboardChangeRecord[]): Arranged
     const period = change.periodLabel || 'Game';
     const group = groups.get(period) ?? { period, scores: [], clocks: [], latest: change.createdAt };
     if (change.createdAt > group.latest) group.latest = change.createdAt;
-    if (change.field === 'clock') group.clocks.push(change);
+    if (change.field === 'clock' || change.field.startsWith('clock_')) group.clocks.push(change);
     else group.scores.push(change);
     groups.set(period, group);
   }

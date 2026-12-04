@@ -275,6 +275,40 @@ describe('SSEMessageTransport', () => {
     });
   });
   
+  describe('paid games', () => {
+    const viewerJwt = `h.${btoa(JSON.stringify({ slug: 'tchs', viewerId: 'v-1' })).replace(/=+$/, '')}.s`;
+    const saved = new Map<string, string>();
+
+    beforeEach(() => {
+      saved.clear();
+      saved.set('fv_access_tchs', 'ticket-1');
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: { getItem: (k: string) => saved.get(k) ?? null, setItem: vi.fn(), removeItem: vi.fn() },
+      });
+      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, json: async () => ({ id: 'm-1' }) });
+    });
+
+    it('sends the ticket with the live feed and with each message', async () => {
+      await transport.connect('game-123', viewerJwt);
+      expect(mockEventSource.url).toContain('&access=ticket-1');
+
+      await transport.sendMessage('Go Tigers!');
+      expect(global.fetch).toHaveBeenCalledWith(
+        expect.stringContaining('/chat/messages'),
+        expect.objectContaining({
+          headers: expect.objectContaining({ 'x-fieldview-access': 'ticket-1' }),
+        }),
+      );
+    });
+
+    it('sends no ticket for a free game', async () => {
+      saved.clear();
+      await transport.connect('game-123', viewerJwt);
+      expect(mockEventSource.url).not.toContain('access=');
+    });
+  });
+
   describe('sendMessage()', () => {
     beforeEach(() => {
       (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({

@@ -4,6 +4,9 @@ import {
   InvalidListPriceError,
   MIN_CHARGE_CENTS,
   PLATFORM_FEE_BPS,
+  MAX_PLATFORM_FEE_BPS,
+  platformFeePercentLabel,
+  zPlatformFeeBps,
   split,
   validateListPrice,
   viewerPrice,
@@ -59,11 +62,41 @@ describe('validateListPrice', () => {
 });
 
 describe('constants', () => {
-  it('platform fee is 10%', () => {
+  it('default platform fee is 10%, and a fee can be set up to the relay ceiling of 30%', () => {
     expect(PLATFORM_FEE_BPS).toBe(1000);
+    expect(MAX_PLATFORM_FEE_BPS).toBe(3000);
   });
 
   it('minimum charge is $1', () => {
     expect(MIN_CHARGE_CENTS).toBe(100);
+  });
+});
+
+describe('configurable platform fee', () => {
+  it('splits with the given fee rate', () => {
+    expect(split({ chargedCents: 100, feeBps: 500 })).toEqual({
+      platformFeeCents: 5,
+      processingCents: 33,
+      coachNetCents: 62,
+    });
+  });
+
+  it('labels a rate as a percent', () => {
+    expect(platformFeePercentLabel()).toBe('10%');
+    expect(platformFeePercentLabel(500)).toBe('5%');
+    expect(platformFeePercentLabel(750)).toBe('7.5%');
+    expect(platformFeePercentLabel(0)).toBe('0%');
+  });
+
+  it('accepts whole basis points from 0 to the ceiling', () => {
+    expect(zPlatformFeeBps().parse(500)).toBe(500);
+    expect(zPlatformFeeBps().parse(0)).toBe(0);
+    expect(zPlatformFeeBps().safeParse(3001).success).toBe(false);
+    expect(zPlatformFeeBps().safeParse(-1).success).toBe(false);
+    expect(zPlatformFeeBps().safeParse(2.5).success).toBe(false);
+  });
+
+  it('rejects a rate outside the allowed range', () => {
+    expect(() => split({ chargedCents: 100, feeBps: 3001 })).toThrow();
   });
 });

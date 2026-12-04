@@ -6,14 +6,15 @@
 
 import type { Response, NextFunction } from 'express';
 
-import { prisma } from '../lib/prisma';
+import { verifyAdminSession } from '../lib/admin-session';
 import { UnauthorizedError } from '../lib/errors';
+import { prisma } from '../lib/prisma';
 
 import type { AuthRequest } from './auth';
 
 /**
  * Admin Session Authentication Middleware
- * Expects Bearer token from POST /api/admin/login (format: admin_session_{adminAccountId}_{timestamp}).
+ * Expects the signed Bearer token from POST /api/admin/login (see lib/admin-session).
  */
 export function requireAdminAuth(
   req: AuthRequest,
@@ -29,12 +30,12 @@ export function requireAdminAuth(
     return next(new UnauthorizedError('Admin session required'));
   }
 
-  const match = sessionToken.match(/^admin_session_([^_]+)_/);
-  if (!match || !match[1]) {
+  const session = verifyAdminSession(sessionToken);
+  if (!session) {
     return next(new UnauthorizedError('Invalid session token'));
   }
 
-  const adminAccountId = match[1];
+  const { adminAccountId } = session;
   req.adminUserId = adminAccountId;
 
   void prisma.adminAccount

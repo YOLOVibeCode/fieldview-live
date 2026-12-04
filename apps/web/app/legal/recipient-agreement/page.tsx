@@ -1,3 +1,5 @@
+import { dollarSaleExample, fetchPlatformFeeBps } from '@/lib/platform-fee';
+
 export const metadata = {
   title: 'Recipient (Payouts) Agreement — FieldView',
 };
@@ -7,10 +9,11 @@ const STRIPE_CONNECTED_ACCOUNT_AGREEMENT = 'https://stripe.com/connect-account/l
 /**
  * Static Recipient Agreement page (v2), linked from the owner payouts onboarding
  * (/owners/payments). Text mirrors docs/legal/RECIPIENT-AGREEMENT-v2.md: Stripe Connect
- * through the Noctusoft Store, a 10% platform fee, Stripe's fees and disputes on the
+ * through the Noctusoft Store, the platform fee (the super-admin setting), Stripe's fees and disputes on the
  * coach's own account. DRAFT — pending attorney review.
  */
-export default function RecipientAgreementPage() {
+export default async function RecipientAgreementPage() {
+  const example = dollarSaleExample(await fetchPlatformFeeBps());
   return (
     <div className="min-h-screen bg-background">
       <main className="container mx-auto max-w-3xl px-4 sm:px-6 py-8 sm:py-12 space-y-6">
@@ -48,15 +51,15 @@ export default function RecipientAgreementPage() {
             information at any time and may pause charges or payouts until you provide it.
           </li>
           <li>
-            <strong>Platform fee.</strong> Noctusoft keeps a platform fee of 10% of each purchase price, collected by
+            <strong>Platform fee.</strong> Noctusoft keeps a platform fee of {example.feeLabel} of each purchase price, collected by
             Stripe as an application fee at the moment of the charge. We may change the fee for future sales with notice
             through FieldView.
           </li>
           <li>
             <strong>Processing fees.</strong> Stripe&apos;s processing fees, at Stripe&apos;s then-current rates for your
             account, are deducted from your account on each charge, in addition to the platform fee. For illustration, at
-            Stripe&apos;s rates when this version was written, a $1.00 sale leaves about $0.57 to you after a $0.10
-            platform fee and about $0.33 in Stripe fees.
+            Stripe&apos;s rates when this version was written, a $1.00 sale leaves about {example.coach} to you after a{' '}
+            {example.fee} platform fee and about {example.stripe} in Stripe fees.
           </li>
           <li>
             <strong>Payouts.</strong> Stripe pays your available balance to your bank account on Stripe&apos;s payout

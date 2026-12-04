@@ -16,6 +16,7 @@ model OwnerAccount {
   payoutProviderRef      String? // Store seller merchant id (display only)
   marketplaceSellerKey String? // Seller key on the Noctusoft store (fieldview@{key})
   paymentsConnectedAt  DateTime? // When the coach completed store seller onboarding
+  platformFeeBpsOverride Int? // Super-admin set FieldView fee for this coach (basis points); null = platform default
   createdAt                   DateTime  @default(now())
   updatedAt                   DateTime  @updatedAt
 
@@ -41,6 +42,15 @@ model OwnerAccount {
   @@index([status])
   @@index([payoutProviderRef])
   @@index([marketplaceSellerKey])
+}
+
+// Platform-wide settings a super admin changes in the admin console. One row, id "default".
+model PlatformConfig {
+  id               String   @id @default("default")
+  platformFeeBps   Int      @default(1000) // FieldView's fee on each sale, in basis points (1000 = 10%)
+  updatedByAdminId String?  @db.Uuid
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 }
 
 // A connected camera-platform account (Veo, …) that FieldView can ask "what is live right now?".
@@ -191,6 +201,7 @@ model Purchase {
   amountCents               Int
   currency                  String  @default("USD")
   platformFeeCents          Int
+  platformFeeBps            Int? // FieldView fee rate this purchase is charged at (basis points); null = before rates were recorded
   processorFeeCents         Int
   ownerNetCents             Int
   status                    String // 'created' | 'paid' | 'failed' | 'refunded' | 'partially_refunded'
@@ -842,7 +853,8 @@ model ScoreboardChange {
   toValue          String
   matchClockLabel  String
   periodLabel      String
-  editedBy         String
+  editedBy         String // Display name of who made the change ("Coach", "Acel P.", "Guest")
+  viewerIdentityId String?  @db.Uuid // The signed-in viewer who made it, when there was one
   createdAt        DateTime @default(now())
 
   scoreboard GameScoreboard @relation(fields: [gameScoreboardId], references: [id], onDelete: Cascade)

@@ -15,6 +15,8 @@ export interface CreatePurchaseData {
   amountCents: number;
   currency?: string;
   platformFeeCents: number;
+  /** The FieldView fee rate this purchase is charged at (basis points). */
+  platformFeeBps?: number | null;
   processorFeeCents: number;
   ownerNetCents: number;
   status: string;

@@ -9,6 +9,7 @@ import bcrypt from 'bcryptjs';
 import QRCode from 'qrcode';
 import speakeasy from 'speakeasy';
 
+import { signAdminSession } from '../lib/admin-session';
 import { BadRequestError, UnauthorizedError } from '../lib/errors';
 import type { IAdminAccountReader, IAdminAccountWriter } from '../repositories/IAdminAccountRepository';
 
@@ -144,8 +145,6 @@ export class AdminAuthService implements IAdminAuthReader, IAdminAuthWriter {
   }
 
   private generateSessionToken(adminAccountId: string): string {
-    // In production, use proper session management (e.g., express-session with Redis)
-    // For now, return a simple token (should be replaced with proper session)
-    return `admin_session_${adminAccountId}_${Date.now()}`;
+    return signAdminSession(adminAccountId);
   }
 }
