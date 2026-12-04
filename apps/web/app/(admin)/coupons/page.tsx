@@ -154,6 +154,9 @@ export default function CouponsPage() {
               <Link href="/console">
                 <Button variant="ghost" size="sm">Console</Button>
               </Link>
+              <Link href="/settings">
+                <Button variant="ghost" size="sm">Settings</Button>
+              </Link>
               <Link href="/revenue">
                 <Button variant="ghost" size="sm">Revenue</Button>
               </Link>

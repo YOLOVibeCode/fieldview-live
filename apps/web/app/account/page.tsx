@@ -380,7 +380,7 @@ export default function AccountPage() {
                         {p.discountCents > 0 && (
                           <div className="flex justify-between"><span>Discount</span><span className="text-green-400">-{formatCurrency(p.discountCents, p.currency)}</span></div>
                         )}
-                        <div className="flex justify-between"><span>Processing fee</span><span className="text-slate-300">{formatCurrency(p.platformFeeCents, p.currency)}</span></div>
+                        <div className="flex justify-between"><span>Platform fee</span><span className="text-slate-300">{formatCurrency(p.platformFeeCents, p.currency)}</span></div>
                         {p.refunds.length > 0 && (
                           <>
                             <hr className="border-slate-700 my-1" />

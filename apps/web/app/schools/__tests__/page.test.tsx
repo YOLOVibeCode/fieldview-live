@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import SchoolsPage from '../page';
 
+vi.mock('@/lib/platform-fee', () => ({ fetchPlatformFeeBps: () => Promise.resolve(500) }));
+
 vi.mock('next/link', () => ({
   default: ({ children, href, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { children: ReactNode }) => (
     <a href={href} {...rest}>
@@ -13,8 +15,8 @@ vi.mock('next/link', () => ({
 }));
 
 describe('SchoolsPage', () => {
-  it('walks a school through six steps to a free watch link', () => {
-    render(<SchoolsPage />);
+  it('walks a school through six steps to a free watch link', async () => {
+    render(await SchoolsPage());
 
     expect(screen.getByTestId('page-schools')).toBeInTheDocument();
     expect(screen.getByTestId('card-schools')).toBeInTheDocument();
@@ -32,13 +34,13 @@ describe('SchoolsPage', () => {
     expect(screen.getByTestId('step-parents-watch')).toHaveTextContent(/name and email/i);
   });
 
-  it('sells paid games: how a school charges, who gets the money, and the 10% fee', () => {
-    render(<SchoolsPage />);
+  it('sells paid games: how a school charges, who gets the money, and the live platform fee', async () => {
+    render(await SchoolsPage());
 
     expect(screen.getByRole('heading', { name: /raise money with paid games/i })).toBeInTheDocument();
     expect(screen.getByTestId('text-paid-how')).toHaveTextContent(/connect payments/i);
     expect(screen.getByTestId('text-paid-how')).toHaveTextContent(/set a price/i);
-    expect(screen.getByTestId('text-paid-split')).toHaveTextContent(/10%/);
+    expect(screen.getByTestId('text-paid-split')).toHaveTextContent(/5% platform fee/);
     expect(screen.getByTestId('text-paid-split')).toHaveTextContent(/stripe/i);
     expect(screen.getByTestId('text-first-game-free')).toHaveTextContent(/first game free/i);
 

@@ -75,6 +75,9 @@ export default function RevenueDashboardPage() {
               <Link href="/console">
                 <Button variant="ghost" size="sm">Console</Button>
               </Link>
+              <Link href="/settings">
+                <Button variant="ghost" size="sm">Settings</Button>
+              </Link>
               <Button variant="outline" onClick={logout} aria-label="Sign out" className="shrink-0">
                 <span className="hidden sm:inline">Sign out</span>
                 <span className="sm:hidden">

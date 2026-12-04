@@ -11,11 +11,10 @@
 
 import crypto from 'crypto';
 
-import { createStoreClient, signConnectBuyLink, StoreError } from '@noctusoft/store-client';
+import { createStoreClient, StoreError } from '@noctusoft/store-client';
 import type { SellerClient, StoreClient } from '@noctusoft/store-client';
 
 import { AppError } from '../lib/errors';
-import { marketplaceSigningSecret } from '../lib/marketplace';
 import type { MarketplaceConfig } from '../lib/marketplace';
 
 /** What the relay knows about a coach's seller (GET …/recipients/:seller). */
@@ -61,16 +60,16 @@ export interface MarketplaceCheckoutInput {
   /** What the viewer sees they pay for on the hosted page (up to 120 characters). */
   description?: string;
   /**
-   * When the purchase was created. Given, the link is the same on every click
-   * (fixed nonce and expiry), so the relay reopens one Stripe session instead of
-   * minting a second one when a parent clicks Pay again.
+   * FieldView's fee on this sale in basis points (the super-admin setting or the
+   * coach's override). Sent to the relay, which charges it as the Stripe
+   * application fee, up to the product's ceiling.
    */
-  purchaseCreatedAt?: Date;
+  feeBps: number;
 }
 
 export interface MarketplaceCheckoutResult {
   checkoutUrl: string;
-  /** `buy:<nonce>`: the relay's idempotency key for this link. */
+  /** The relay's checkoutRef for the hosted checkout. */
   checkoutId: string | null;
   /** Unknown until the paid event arrives (refs.paymentId). */
   paymentId: string | null;
@@ -92,33 +91,23 @@ export interface IMarketplaceStorePayments {
 
 type FetchFn = typeof globalThis.fetch;
 
-const BUY_LINK_TTL_SECONDS = 24 * 60 * 60;
-/** A stable link with less life left than this is replaced by a fresh one. */
-const STABLE_LINK_MIN_LIFE_SECONDS = 60 * 60;
-
 /**
- * The relay keys the Stripe Checkout session on `buy:<nonce>` and Stripe returns
- * the same session for a repeated key, so a link that is identical on every click
- * charges a parent once. Stripe refuses a reused key with different parameters, so
- * the nonce also covers what goes into the session (amount, email, return, description).
+ * One idempotency key per purchase and terms. The relay keys the Stripe session on
+ * it, so a parent who clicks Pay again reopens the same session instead of a second
+ * one. Any change to what is charged (amount, fee, buyer, return page) is a new key,
+ * because Stripe refuses a reused key with different parameters.
  */
-function stableLinkLifetime(input: MarketplaceCheckoutInput): { exp: number; nonce: string } | { ttlSeconds: number } {
-  const exp = input.purchaseCreatedAt
-    ? Math.floor(input.purchaseCreatedAt.getTime() / 1000) + BUY_LINK_TTL_SECONDS
-    : 0;
-  // An old purchase (a bookmarked checkout page) gets a fresh link rather than one about to expire.
-  if (exp - Math.floor(Date.now() / 1000) < STABLE_LINK_MIN_LIFE_SECONDS) {
-    return { ttlSeconds: BUY_LINK_TTL_SECONDS };
-  }
+function checkoutIdempotencyKey(input: MarketplaceCheckoutInput): string {
   const digest = crypto
     .createHash('sha256')
-    .update([input.amountCents, input.currency, input.buyerEmail ?? '', input.successUrl, input.description ?? ''].join('|'))
+    .update(
+      [input.amountCents, input.currency, input.buyerEmail ?? '', input.successUrl, input.description ?? '', input.feeBps].join('|'),
+    )
     .digest('hex')
     .slice(0, 12);
-  return { exp, nonce: `${input.purchaseId}-${digest}` };
+  return `checkout-${input.purchaseId}-${digest}`;
 }
 
-/** Seller states in which the relay takes no charge, whatever chargesEnabled says. */
 const NOT_SELLING = new Set(['pending', 'disconnected']);
 
 const NOT_STARTED: MarketplaceSellerStatus = Object.freeze({
@@ -240,30 +229,34 @@ export class MarketplaceStoreService implements IMarketplaceStoreOnboarding, IMa
     };
   }
 
-  // The link is signed locally — there is no relay call to await — but callers rely on a rejected promise.
-  // eslint-disable-next-line @typescript-eslint/require-await
   async createCheckout(input: MarketplaceCheckoutInput): Promise<MarketplaceCheckoutResult> {
-    const secret = marketplaceSigningSecret();
-    if (!secret) {
-      throw new AppError('STORE_NOT_CONFIGURED', 'FIELDVIEW_WEBHOOK_SECRET is not set; buy links cannot be signed.', 503);
-    }
     if (!input.buyerEmail) {
       throw new AppError('BUYER_EMAIL_REQUIRED', "Checkout needs the viewer's email address.", 400);
     }
-    const link = signConnectBuyLink({
-      secret,
-      product: this.config.productKey,
-      seller: input.sellerKey,
+    // The relay takes `feeBps` on an authenticated charge (not on a public buy link);
+    // the vendored client's types predate it, and its JS passes the body through.
+    const args = {
+      userId: input.purchaseId,
+      email: input.buyerEmail,
       amountCents: input.amountCents,
       currency: input.currency,
-      user: input.purchaseId,
-      email: input.buyerEmail,
       returnUrl: input.successUrl,
       description: input.description,
-      ...stableLinkLifetime(input),
-      baseUrl: this.config.storeBaseUrl,
-    });
-    return { checkoutUrl: link.url, checkoutId: `buy:${link.payload.nonce}`, paymentId: null };
+      feeBps: input.feeBps,
+      idempotencyKey: checkoutIdempotencyKey(input),
+    };
+    const out = (await this.call(
+      () => this.seller(input.sellerKey).charge(args as Parameters<SellerClient['charge']>[0]),
+      'Starting checkout failed',
+    )) as { url?: unknown; checkoutRef?: unknown } | null;
+    if (typeof out?.url !== 'string' || !out.url) {
+      throw new AppError('STORE_ERROR', 'The store returned no checkout page.', 502);
+    }
+    return {
+      checkoutUrl: out.url,
+      checkoutId: typeof out.checkoutRef === 'string' ? out.checkoutRef : null,
+      paymentId: null,
+    };
   }
 
   async refund(input: MarketplaceRefundInput): Promise<void> {

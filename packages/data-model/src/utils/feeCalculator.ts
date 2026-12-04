@@ -25,11 +25,11 @@ function toMarketplaceSplit(
 
 /**
  * @param grossAmountCents - Total charged amount in cents
- * @param _deprecatedPlatformFeePercent - ignored; platform fee is fixed at PLATFORM_FEE_BPS
+ * @param feeBps - FieldView's fee rate in basis points (defaults to PLATFORM_FEE_BPS)
  */
 export function calculateMarketplaceSplit(
   grossAmountCents: number,
-  _deprecatedPlatformFeePercent?: number,
+  feeBps?: number,
 ): MarketplaceSplit {
-  return toMarketplaceSplit(grossAmountCents, split({ chargedCents: grossAmountCents }));
+  return toMarketplaceSplit(grossAmountCents, split({ chargedCents: grossAmountCents, feeBps }));
 }
