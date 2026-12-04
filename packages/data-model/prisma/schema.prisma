@@ -853,7 +853,8 @@ model ScoreboardChange {
   toValue          String
   matchClockLabel  String
   periodLabel      String
-  editedBy         String
+  editedBy         String // Display name of who made the change ("Coach", "Acel P.", "Guest")
+  viewerIdentityId String?  @db.Uuid // The signed-in viewer who made it, when there was one
   createdAt        DateTime @default(now())
 
   scoreboard GameScoreboard @relation(fields: [gameScoreboardId], references: [id], onDelete: Cascade)

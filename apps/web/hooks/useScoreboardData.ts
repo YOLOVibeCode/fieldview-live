@@ -23,7 +23,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { TeamData } from '@/components/v2/scoreboard/Scoreboard';
 import { scoreboardApi } from '@/lib/api/scoreboard';
 import { ApiError } from '@/lib/api-client';
@@ -53,6 +53,9 @@ interface UseScoreboardDataReturn extends ScoreboardData {
   updateScore: (team: 'home' | 'away', newScore: number) => Promise<void>;
   setClock: (clockSeconds: number) => Promise<void>;
   setPeriod: (period: number) => Promise<void>;
+  /** Start or pause the clock (the crowd may, when the coach allows it). */
+  runClock: (action: 'start' | 'pause') => Promise<void>;
+  clockRunning: boolean;
   refresh: () => Promise<void>;
   saveError: string | null;
 }
@@ -122,6 +125,10 @@ export function useScoreboardData({
   const [baseClockSeconds, setBaseClockSeconds] = useState<number | undefined>(undefined);
   const [clockStartedAt, setClockStartedAt] = useState<string | null | undefined>(undefined);
   const [clockDirection, setClockDirection] = useState<'up' | 'down' | 'none'>('up');
+  const writeAuth = useMemo(
+    () => ({ viewerToken: viewerToken || undefined, adminToken: adminToken || undefined }),
+    [viewerToken, adminToken],
+  );
   const [hideClock, setHideClock] = useState(false);
 
   /**
@@ -208,7 +215,7 @@ export function useScoreboardData({
       throw new Error('No slug available');
     }
     try {
-      const data = await scoreboardApi.setClock(slug, clockSeconds);
+      const data = await scoreboardApi.setClock(slug, clockSeconds, writeAuth);
       setSaveError(null);
       applyScoreboardData(
         data,
@@ -232,14 +239,30 @@ export function useScoreboardData({
       setSaveError(errorMessage);
       throw err;
     }
-  }, [slug]);
+  }, [slug, writeAuth]);
+
+  const runClock = useCallback(async (action: 'start' | 'pause') => {
+    if (!slug) {
+      throw new Error('No slug available');
+    }
+    try {
+      await scoreboardApi.runClock(slug, action, writeAuth);
+      setSaveError(null);
+      // SSE pushes the new clock; fetch in case it is disconnected.
+      if (!sseConnectedRef.current) await fetchScoreboard();
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Clock update failed';
+      setSaveError(errorMessage);
+      throw err;
+    }
+  }, [slug, writeAuth, fetchScoreboard]);
 
   const setPeriod = useCallback(async (period: number) => {
     if (!slug) {
       throw new Error('No slug available');
     }
     try {
-      const data = await scoreboardApi.setPeriod(slug, period);
+      const data = await scoreboardApi.setPeriod(slug, period, writeAuth);
       setSaveError(null);
       const label = data.period
         ?? (sportId ? new PeriodLabeler(sportRegistry).formatPeriod(sportId, period) : undefined);
@@ -253,7 +276,7 @@ export function useScoreboardData({
       setSaveError(errorMessage);
       throw err;
     }
-  }, [slug, sportId]);
+  }, [slug, sportId, writeAuth]);
 
   /**
    * SSE subscription for real-time scoreboard push
@@ -348,6 +371,8 @@ export function useScoreboardData({
     updateScore,
     setClock,
     setPeriod,
+    runClock,
+    clockRunning: clockMode === 'running',
     refresh: fetchScoreboard,
   };
 }

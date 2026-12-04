@@ -14,6 +14,8 @@ export interface ScopedScoreboard {
   parentSlug: string;
   stream: DirectStream & { scoreboard: GameScoreboard };
   scoreboard: GameScoreboard;
+  /** The event, when the slug is parent/event. */
+  event: DirectStreamEvent | null;
 }
 
 export async function getOrCreateScopedScoreboard(rawSlug: string): Promise<ScopedScoreboard> {
@@ -37,6 +39,7 @@ export async function getOrCreateScopedScoreboard(rawSlug: string): Promise<Scop
     parentSlug: parsed.parentSlug,
     stream: { ...stream, scoreboard },
     scoreboard,
+    event,
   };
 }
 

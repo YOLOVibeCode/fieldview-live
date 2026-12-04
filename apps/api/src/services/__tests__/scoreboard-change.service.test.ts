@@ -38,12 +38,28 @@ describe('PrismaScoreboardChangeLog', () => {
   });
 
   it('does not record a commit that does not change the value', async () => {
-    await log.append({ ...change, toValue: '1' });
+    expect(await log.append({ ...change, toValue: '1' })).toBeNull();
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('always records a clock start, pause or reset, even at the same time', async () => {
+    create.mockImplementation(({ data }: { data: Record<string, string> }) =>
+      Promise.resolve({ id: 'c-9', ...data, createdAt: new Date(0) }),
+    );
+    await log.append({ ...change, field: 'clock_pause', fromValue: '10:00', toValue: '10:00' });
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it('appends a score change with the match clock and who saved it', async () => {
-    create.mockResolvedValue({ id: 'c-1' });
+    create.mockImplementation(({ data }: { data: Record<string, string> }) =>
+      Promise.resolve({ id: 'c-1', ...data, createdAt: new Date('2026-12-04T18:00:00.000Z') }),
+    );
+    const record = await log.append({ ...change, editedBy: 'Acel P.', viewerIdentityId: 'viewer-1' });
+    expect(record).toEqual(expect.objectContaining({ id: 'c-1', editedBy: 'Acel P.', createdAt: '2026-12-04T18:00:00.000Z' }));
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ editedBy: 'Acel P.', viewerIdentityId: 'viewer-1' }),
+    });
+    create.mockClear();
     await log.append(change);
     expect(create).toHaveBeenCalledWith({
       data: expect.objectContaining({

@@ -38,4 +38,34 @@ describe('ClockEditSheet', () => {
     fireEvent.click(screen.getByTestId('btn-set-clock'));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(22 * 60 + 15));
   });
+
+  it('starts or pauses the clock when the page allows it', async () => {
+    const onToggleRunning = vi.fn().mockResolvedValue(undefined);
+    const { rerender } = render(
+      <ClockEditSheet isOpen currentTime="10:00" onSave={onSave} onClose={onClose} clockRunning onToggleRunning={onToggleRunning} />
+    );
+    expect(screen.getByTestId('btn-clock-toggle')).toHaveTextContent('Pause clock');
+    fireEvent.click(screen.getByTestId('btn-clock-toggle'));
+    await waitFor(() => expect(onToggleRunning).toHaveBeenCalledTimes(1));
+    expect(onSave).not.toHaveBeenCalled();
+
+    rerender(
+      <ClockEditSheet isOpen currentTime="10:00" onSave={onSave} onClose={onClose} clockRunning={false} onToggleRunning={onToggleRunning} />
+    );
+    expect(screen.getByTestId('btn-clock-toggle')).toHaveTextContent('Start clock');
+  });
+
+  it("shows why the server refused a start or pause", async () => {
+    const onToggleRunning = vi.fn().mockRejectedValue(new Error('Buy a ticket for this game to take part.'));
+    render(
+      <ClockEditSheet isOpen currentTime="10:00" onSave={onSave} onClose={onClose} onToggleRunning={onToggleRunning} />
+    );
+    fireEvent.click(screen.getByTestId('btn-clock-toggle'));
+    expect(await screen.findByTestId('error-clock')).toHaveTextContent('Buy a ticket');
+  });
+
+  it('has no start/pause button without a handler', () => {
+    render(<ClockEditSheet isOpen currentTime="10:00" onSave={onSave} onClose={onClose} />);
+    expect(screen.queryByTestId('btn-clock-toggle')).toBeNull();
+  });
 });

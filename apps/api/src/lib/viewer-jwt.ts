@@ -15,6 +15,8 @@ export interface ViewerTokenPayload {
   gameId: string;
   slug: string;
   displayName: string;
+  /** Issued at stream admin unlock: the coach's own viewer token. */
+  coach?: boolean;
 }
 
 export interface ViewerTokenClaims extends ViewerTokenPayload {

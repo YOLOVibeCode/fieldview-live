@@ -46,6 +46,7 @@ import type {
 } from './IMessageTransport';
 import type { GameEventPayload } from '@fieldview/data-model';
 import { apiRequest } from '@/lib/api-client';
+import { ACCESS_TOKEN_HEADER, accessTokenForViewerToken } from '@/lib/paywall-access';
 import { getUserFriendlyMessage } from '@/lib/error-messages';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4301';
@@ -76,7 +77,11 @@ export class SSEMessageTransport implements IMessageTransport {
     this.gameId = gameId;
     this.viewerToken = viewerToken;
     
-    const url = `${API_URL}/api/public/games/${gameId}/chat/stream?token=${encodeURIComponent(viewerToken)}`;
+    // A paywalled game's chat needs the ticket too. EventSource can't send headers, so it goes in the query.
+    const access = accessTokenForViewerToken(viewerToken);
+    const url = `${API_URL}/api/public/games/${gameId}/chat/stream?token=${encodeURIComponent(viewerToken)}${
+      access ? `&access=${encodeURIComponent(access)}` : ''
+    }`;
     
     this.eventSource = new EventSource(url);
     
@@ -174,6 +179,9 @@ export class SSEMessageTransport implements IMessageTransport {
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${this.viewerToken}`,
+            ...(accessTokenForViewerToken(this.viewerToken)
+              ? { [ACCESS_TOKEN_HEADER]: accessTokenForViewerToken(this.viewerToken) as string }
+              : {}),
           },
           body: JSON.stringify({ message: text }),
         }
