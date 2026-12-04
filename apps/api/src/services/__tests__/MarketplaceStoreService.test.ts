@@ -6,8 +6,6 @@
 
 /* eslint-disable @typescript-eslint/no-unsafe-assignment -- Jest asymmetric matchers are typed `any` */
 
-import crypto from 'crypto';
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppError } from '../../lib/errors';
@@ -173,150 +171,86 @@ describe('MarketplaceStoreService (relay Connect Hub contract)', () => {
     });
   });
 
-  describe('createCheckout (signed buy link)', () => {
+  describe('createCheckout (relay hosted checkout with FieldView\'s fee)', () => {
     const input = {
       sellerKey: 'owner-1',
-      amountCents: 500,
+      amountCents: 100,
       currency: 'USD',
       purchaseId: 'purchase-1',
       successUrl: 'https://fieldview.live/checkout/purchase-1/success',
       cancelUrl: 'https://fieldview.live/checkout/purchase-1/payment?cancelled=1',
       buyerEmail: 'parent@example.com',
       description: 'TCHS vs Rivals',
+      feeBps: 500,
     };
+    const hosted = (call: Call) =>
+      json(200, { url: `https://store.test/c/${String(call.body?.idempotencyKey)}`, checkoutRef: `chk_${String(call.body?.idempotencyKey)}`, amountCents: call.body?.amountCents });
 
-    it('mints /buy/connect/:product/:seller with the amount, buyer, return and description inside the signature', async () => {
-      const relay = fakeRelay({});
+    it('POSTs …/recipients/:seller/charge with the purchase as the buyer, the return page and the fee', async () => {
+      const relay = fakeRelay({ [`POST ${SELLER}/charge`]: hosted });
       const result = await service(relay.fetchFn).createCheckout(input);
-      const url = new URL(result.checkoutUrl);
-      expect(url.origin).toBe('https://store.test');
-      expect(url.pathname).toBe('/buy/connect/fieldview/owner-1');
-      const q = url.searchParams;
-      expect(q.get('amount')).toBe('500');
-      expect(q.get('currency')).toBe('USD');
-      expect(q.get('user')).toBe('purchase-1');
-      expect(q.get('email')).toBe('parent@example.com');
-      expect(q.get('return')).toBe(input.successUrl);
-      expect(q.get('desc')).toBe('TCHS vs Rivals');
-      // The relay verifies: HMAC-SHA256(secret, "buy-link-v1|connect-desc|product|seller|amount|currency|user|email|return|exp|nonce|desc")
-      const mac = [
-        'buy-link-v1',
-        'connect-desc',
-        'fieldview',
-        'owner-1',
-        '500',
-        'USD',
-        'purchase-1',
-        'parent@example.com',
-        input.successUrl,
-        q.get('exp'),
-        q.get('nonce'),
-        'TCHS vs Rivals',
-      ].join('|');
-      expect(q.get('sig')).toBe(crypto.createHmac('sha256', SECRET).update(mac).digest('hex'));
-      expect(result.checkoutId).toBe(`buy:${q.get('nonce')}`);
+
+      expect(relay.calls).toHaveLength(1);
+      expect(relay.calls[0]?.headers['x-api-key']).toBe('nsk_test_key');
+      expect(relay.calls[0]?.body).toEqual({
+        userId: 'purchase-1',
+        email: 'parent@example.com',
+        amountCents: 100,
+        currency: 'USD',
+        returnUrl: 'https://fieldview.live/checkout/purchase-1/success',
+        description: 'TCHS vs Rivals',
+        feeBps: 500,
+        idempotencyKey: expect.stringMatching(/^checkout-purchase-1-[0-9a-f]{12}$/),
+      });
+      expect(result.checkoutUrl).toMatch(/^https:\/\/store\.test\/c\//);
+      expect(result.checkoutId).toMatch(/^chk_checkout-purchase-1-/);
       expect(result.paymentId).toBeNull();
-      expect(relay.calls).toHaveLength(0); // a link, not a relay call
     });
 
-    it('signs under the plain connect tag when there is no description', async () => {
-      const relay = fakeRelay({});
-      const result = await service(relay.fetchFn).createCheckout({ ...input, description: undefined });
-      const q = new URL(result.checkoutUrl).searchParams;
-      expect(q.has('desc')).toBe(false);
-      const mac = [
-        'buy-link-v1',
-        'connect',
-        'fieldview',
-        'owner-1',
-        '500',
-        'USD',
-        'purchase-1',
-        'parent@example.com',
-        input.successUrl,
-        q.get('exp'),
-        q.get('nonce'),
-      ].join('|');
-      expect(q.get('sig')).toBe(crypto.createHmac('sha256', SECRET).update(mac).digest('hex'));
+    it('sends a 0% fee as 0, not as "no fee given" (which would take the relay default)', async () => {
+      const relay = fakeRelay({ [`POST ${SELLER}/charge`]: hosted });
+      await service(relay.fetchFn).createCheckout({ ...input, feeBps: 0 });
+      expect(relay.calls[0]?.body?.feeBps).toBe(0);
     });
 
-    // The relay keys the Stripe session on `buy:<nonce>`, so a repeat Pay click
-    // with the same link reopens the same session instead of opening a second one.
-    describe('one Stripe session per purchase (Pay → back → Pay)', () => {
-      const createdAt = new Date('2026-12-02T18:00:00Z');
-
-      // Pin "now" just after the purchase so the outcome doesn't depend on today's date.
-      beforeEach(() => {
-        vi.useFakeTimers();
-        vi.setSystemTime(new Date(createdAt.getTime() + 60_000));
-      });
-      afterEach(() => {
-        vi.useRealTimers();
-      });
-
-      it('mints the identical link for the same purchase, minutes apart', async () => {
-        const relay = fakeRelay({});
-        vi.useFakeTimers();
-        try {
-          vi.setSystemTime(new Date('2026-12-02T18:01:00Z'));
-          const first = await service(relay.fetchFn).createCheckout({ ...input, purchaseCreatedAt: createdAt });
-          vi.setSystemTime(new Date('2026-12-02T18:09:30Z'));
-          const second = await service(relay.fetchFn).createCheckout({ ...input, purchaseCreatedAt: createdAt });
-          expect(second.checkoutUrl).toBe(first.checkoutUrl);
-          expect(second.checkoutId).toBe(first.checkoutId);
-        } finally {
-          vi.useRealTimers();
-        }
-      });
-
-      it('expires the link a day after the purchase was created, not a day after the click', async () => {
-        const relay = fakeRelay({});
-        const result = await service(relay.fetchFn).createCheckout({ ...input, purchaseCreatedAt: createdAt });
-        const exp = Number(new URL(result.checkoutUrl).searchParams.get('exp'));
-        expect(exp).toBe(Math.floor(createdAt.getTime() / 1000) + 24 * 60 * 60);
-      });
-
-      it('falls back to a fresh day-long link for a purchase whose stable link is about to expire', async () => {
-        const relay = fakeRelay({});
-        vi.useFakeTimers();
-        try {
-          const now = new Date(createdAt.getTime() + 23.5 * 60 * 60 * 1000);
-          vi.setSystemTime(now);
-          const result = await service(relay.fetchFn).createCheckout({ ...input, purchaseCreatedAt: createdAt });
-          const exp = Number(new URL(result.checkoutUrl).searchParams.get('exp'));
-          expect(exp).toBe(Math.floor(now.getTime() / 1000) + 24 * 60 * 60);
-        } finally {
-          vi.useRealTimers();
-        }
-      });
-
-      it('uses a different nonce when the return address differs (Stripe refuses a reused key with new parameters)', async () => {
-        const relay = fakeRelay({});
-        const a = await service(relay.fetchFn).createCheckout({ ...input, purchaseCreatedAt: createdAt });
-        const b = await service(relay.fetchFn).createCheckout({
-          ...input,
-          purchaseCreatedAt: createdAt,
-          successUrl: 'https://fieldview.live/direct/x?payment=success',
-        });
-        expect(new URL(b.checkoutUrl).searchParams.get('nonce')).not.toBe(
-          new URL(a.checkoutUrl).searchParams.get('nonce'),
-        );
-      });
+    // The relay keys the Stripe session on the idempotency key, so a repeat Pay
+    // click for the same purchase reopens the same session instead of a second one.
+    it('uses the same idempotency key for the same purchase (Pay → back → Pay)', async () => {
+      const relay = fakeRelay({ [`POST ${SELLER}/charge`]: hosted });
+      const first = await service(relay.fetchFn).createCheckout(input);
+      const second = await service(relay.fetchFn).createCheckout(input);
+      expect(second.checkoutUrl).toBe(first.checkoutUrl);
+      expect(relay.calls[1]?.body?.idempotencyKey).toBe(relay.calls[0]?.body?.idempotencyKey);
     });
 
-    it('refuses a checkout without the buyer email (the relay refuses such links at the click)', async () => {
-      const relay = fakeRelay({});
+    it('changes the key when the fee or the return page changes (Stripe refuses a reused key with new parameters)', async () => {
+      const relay = fakeRelay({ [`POST ${SELLER}/charge`]: hosted });
+      await service(relay.fetchFn).createCheckout(input);
+      await service(relay.fetchFn).createCheckout({ ...input, feeBps: 1000 });
+      await service(relay.fetchFn).createCheckout({ ...input, successUrl: 'https://fieldview.live/other' });
+      const keys = relay.calls.map((c) => c.body?.idempotencyKey);
+      expect(new Set(keys).size).toBe(3);
+    });
+
+    it('refuses a checkout without the buyer email, before calling the relay', async () => {
+      const relay = fakeRelay({ [`POST ${SELLER}/charge`]: hosted });
       await expect(service(relay.fetchFn).createCheckout({ ...input, buyerEmail: undefined })).rejects.toMatchObject({
         code: 'BUYER_EMAIL_REQUIRED',
         statusCode: 400,
       });
+      expect(relay.calls).toHaveLength(0);
     });
 
-    it('refuses a checkout when the signing secret is not configured', async () => {
-      vi.stubEnv('FIELDVIEW_WEBHOOK_SECRET', '');
-      vi.stubEnv('NOCTUSOFT_WEBHOOK_SECRET', '');
-      const relay = fakeRelay({});
-      await expect(service(relay.fetchFn).createCheckout(input)).rejects.toMatchObject({ code: 'STORE_NOT_CONFIGURED' });
+    it('surfaces a relay refusal (a fee above the product ceiling) with its code', async () => {
+      const relay = fakeRelay({
+        [`POST ${SELLER}/charge`]: () => json(400, { code: 'FEE_EXCEEDS_CEILING', error: 'feeBps 3500 is above this product\'s ceiling of 3000.' }),
+      });
+      await expect(service(relay.fetchFn).createCheckout({ ...input, feeBps: 3500 })).rejects.toBeInstanceOf(AppError);
+    });
+
+    it('fails clearly when the relay returns no checkout page', async () => {
+      const relay = fakeRelay({ [`POST ${SELLER}/charge`]: () => json(200, { checkoutRef: 'chk_1' }) });
+      await expect(service(relay.fetchFn).createCheckout(input)).rejects.toMatchObject({ code: 'STORE_ERROR' });
     });
   });
 

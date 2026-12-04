@@ -14,6 +14,7 @@ import { validateRequest } from '../middleware/validation';
 import { EntitlementRepository } from '../repositories/implementations/EntitlementRepository';
 import { OwnerAccountRepository } from '../repositories/implementations/OwnerAccountRepository';
 import { PurchaseRepository } from '../repositories/implementations/PurchaseRepository';
+import { platformFees } from '../services/PlatformFeeService';
 import { MarketplaceStoreService } from '../services/MarketplaceStoreService';
 
 const APP_URL = process.env.APP_URL || 'https://fieldview.live';
@@ -140,7 +141,7 @@ function getHandlers(): PublicPurchaseHandlers {
         });
 
         if (!viewer?.email) {
-          // The relay refuses a buy link with no buyer email at the click; fail here instead.
+          // The relay refuses a checkout with no buyer email; fail here with a clear message.
           throw new BadRequestError("Checkout needs the viewer's email address");
         }
 
@@ -156,7 +157,8 @@ function getHandlers(): PublicPurchaseHandlers {
           cancelUrl,
           buyerEmail: viewer.email,
           description: await describePurchase(purchase),
-          purchaseCreatedAt: purchase.createdAt,
+          // The rate the purchase was priced at; older purchases take the coach's current rate.
+          feeBps: purchase.platformFeeBps ?? (await platformFees.feeBpsForOwner(ownerAccount.id)),
         });
 
         if (session.paymentId) {

@@ -14,6 +14,8 @@ import PrivacyPage from '../privacy/page';
 import SmsOptInPage from '../sms/page';
 import TermsPage from '../terms/page';
 
+vi.mock('@/lib/platform-fee', () => ({ fetchPlatformFeeBps: () => Promise.resolve(500) }));
+
 vi.mock('next/link', () => ({
   default: ({ children, href, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { children: ReactNode }) => (
     <a href={href} {...rest}>
@@ -50,8 +52,9 @@ describe('operated by Noctusoft, Inc.', () => {
     ['privacy', PrivacyPage, 'page-privacy'],
     ['terms', TermsPage, 'page-terms'],
     ['sms', SmsOptInPage, 'page-sms'],
-  ])('is near the top of /%s', (_name, Page, testId) => {
-    render(<Page />);
+  ])('is near the top of /%s', async (_name, Page, testId) => {
+    // Terms is an async server component (it reads the live platform fee).
+    render(await (Page as () => JSX.Element | Promise<JSX.Element>)());
     const page = screen.getByTestId(testId);
     expectOperatedBy(page);
     // Right under the page heading, before the body copy.

@@ -181,7 +181,26 @@ export interface CameraProviderInfo {
 }
 
 // Owner store marketplace onboarding status (GET /api/owners/me/payments/status)
+export interface AdminPlatformConfig {
+  /** FieldView's fee on each sale, in basis points (500 = 5%). */
+  platformFeeBps: number;
+  /** The highest fee the payment relay allows, in basis points. */
+  maxPlatformFeeBps: number;
+  updatedAt: string | null;
+}
+
+export interface AdminOwnerFee {
+  ownerAccountId: string;
+  name?: string;
+  contactEmail?: string;
+  /** The coach's own rate; null means they pay the platform fee. */
+  overrideBps: number | null;
+  effectiveBps: number;
+}
+
 export interface OwnerPaymentsStatus {
+  /** FieldView's fee on this coach's sales, in basis points (500 = 5%). */
+  platformFeeBps?: number;
   sellerKey: string | null;
   /** The relay's opaque seller ref. */
   merchantId: string | null;
@@ -750,6 +769,35 @@ export const apiClient = {
   /**
    * Admin platform revenue stats (requires admin session token)
    */
+  async adminGetPlatformConfig(sessionToken: string): Promise<AdminPlatformConfig> {
+    return apiRequest<AdminPlatformConfig>(`/api/admin/config`, {
+      headers: { ...withBearerToken(sessionToken) },
+    });
+  },
+
+  async adminUpdatePlatformFee(sessionToken: string, platformFeeBps: number): Promise<AdminPlatformConfig> {
+    return apiRequest<AdminPlatformConfig>(`/api/admin/config`, {
+      method: 'PATCH',
+      headers: { ...withBearerToken(sessionToken) },
+      body: JSON.stringify({ platformFeeBps }),
+    });
+  },
+
+  async adminFindOwnerFee(sessionToken: string, email: string): Promise<AdminOwnerFee> {
+    return apiRequest<AdminOwnerFee>(`/api/admin/config/owner-fee?email=${encodeURIComponent(email)}`, {
+      headers: { ...withBearerToken(sessionToken) },
+    });
+  },
+
+  /** null clears the coach's override so they pay the platform fee. */
+  async adminSetOwnerFee(sessionToken: string, ownerAccountId: string, platformFeeBps: number | null): Promise<AdminOwnerFee> {
+    return apiRequest<AdminOwnerFee>(`/api/admin/config/owners/${encodeURIComponent(ownerAccountId)}/fee`, {
+      method: 'PUT',
+      headers: { ...withBearerToken(sessionToken) },
+      body: JSON.stringify({ platformFeeBps }),
+    });
+  },
+
   async adminGetPlatformRevenue(sessionToken: string): Promise<PlatformRevenueResponse> {
     return apiRequest<PlatformRevenueResponse>(`/api/admin/platform/revenue`, {
       headers: {

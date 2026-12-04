@@ -189,7 +189,7 @@ router.post('/marketplace', (req, res, next) => {
           return res.status(200).json({ received: true });
         }
 
-        const splitEstimate = calculateMarketplaceSplit(purchase.amountCents);
+        const splitEstimate = calculateMarketplaceSplit(purchase.amountCents, purchase.platformFeeBps ?? undefined);
         const appFee = event.money?.feeCents ?? event.data?.app_fee_cents;
         const processorFee = event.data?.processor_fee_cents;
         const platformFeeCents = typeof appFee === 'number' ? appFee : splitEstimate.platformFeeCents;

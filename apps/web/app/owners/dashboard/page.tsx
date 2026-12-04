@@ -1,5 +1,6 @@
 'use client';
 
+import { platformFeePercentLabel } from '@fieldview/data-model';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 
@@ -428,7 +429,10 @@ function DashboardInner() {
                     </dd>
                   </div>
                   <div className="flex justify-between gap-4 text-muted-foreground">
-                    <dt>Platform fee (~10%)</dt>
+                    <dt>
+                      Platform fee
+                      {paymentsStatus?.platformFeeBps != null ? ` (${platformFeePercentLabel(paymentsStatus.platformFeeBps)})` : ''}
+                    </dt>
                     <dd data-testid="earnings-platform-fee" aria-label="Platform fee">
                       {formatCurrency(earningsTotals.platformFeeCents)}
                     </dd>

@@ -22,6 +22,8 @@ import type { IViewerIdentityReader, IViewerIdentityWriter } from '../repositori
 import type { IWatchLinkReaderRepo } from '../repositories/IWatchLinkRepository';
 import { calculateMarketplaceSplit } from '../utils/feeCalculator';
 
+import { platformFees, type IPlatformFeeReader } from './PlatformFeeService';
+
 import type { IPaymentReader, IPaymentWriter, CheckoutResponse } from './IPaymentService';
 import { LedgerService } from './LedgerService';
 import { LedgerRepository } from '../repositories/implementations/LedgerRepository';
@@ -46,7 +48,8 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
     private purchaseWriter: IPurchaseWriter,
     private entitlementReader: IEntitlementReader,
     private entitlementWriter: IEntitlementWriter,
-    private watchLinkReader: IWatchLinkReaderRepo
+    private watchLinkReader: IWatchLinkReaderRepo,
+    private feeReader: Pick<IPlatformFeeReader, 'feeBpsForOwner'> = platformFees,
   ) {
     const ledgerRepo = new LedgerRepository(prisma);
     const ownerAccountRepo = new OwnerAccountRepository(prisma);
@@ -123,8 +126,9 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
     // Calculate final amount after discount
     const finalAmountCents = Math.max(0, game.priceCents - discountCents);
 
-    // Calculate marketplace split on the discounted amount
-    const split = calculateMarketplaceSplit(finalAmountCents);
+    // Calculate marketplace split on the discounted amount, at the coach's fee rate
+    const feeBps = await this.feeReader.feeBpsForOwner(ownerAccount.id);
+    const split = calculateMarketplaceSplit(finalAmountCents, feeBps);
 
     let recipientOwnerAccountId: string = ownerAccount.id;
     let recipientType: 'personal' | 'organization' | null = null;
@@ -152,6 +156,7 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
       amountCents: finalAmountCents,
       currency: game.currency || 'USD',
       platformFeeCents: split.platformFeeCents,
+      platformFeeBps: feeBps,
       processorFeeCents: split.processorFeeCents,
       ownerNetCents: split.ownerNetCents,
       status: 'created',
@@ -209,9 +214,6 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
       });
     }
 
-    // Calculate marketplace split
-    const split = calculateMarketplaceSplit(channel.priceCents);
-
     // Determine recipient based on organization owner account
     const organization = await this.watchLinkReader.getOrganizationById(channel.organizationId);
     if (!organization) {
@@ -224,6 +226,10 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
     if (!ownerAccount) {
       throw new NotFoundError('Owner account not found');
     }
+
+    // Calculate marketplace split at the coach's fee rate
+    const feeBps = await this.feeReader.feeBpsForOwner(ownerAccount.id);
+    const split = calculateMarketplaceSplit(channel.priceCents, feeBps);
 
     let recipientOwnerAccountId: string = ownerAccount.id;
     let recipientType: 'personal' | 'organization' | null = null;
@@ -243,6 +249,7 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
       amountCents: channel.priceCents,
       currency: channel.currency || 'USD',
       platformFeeCents: split.platformFeeCents,
+      platformFeeBps: feeBps,
       processorFeeCents: split.processorFeeCents,
       ownerNetCents: split.ownerNetCents,
       status: 'created',
@@ -319,8 +326,9 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
       }
     }
 
-    // Calculate marketplace split
-    const split = calculateMarketplaceSplit(stream.priceInCents);
+    // Calculate marketplace split at the coach's fee rate
+    const feeBps = await this.feeReader.feeBpsForOwner(ownerAccount.id);
+    const split = calculateMarketplaceSplit(stream.priceInCents, feeBps);
 
     // Determine recipient based on account type (same logic as Game/Channel)
     let recipientOwnerAccountId: string = ownerAccount.id;
@@ -351,6 +359,7 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
         viewerId: viewer.id,
         status: 'created',
         amountCents: stream.priceInCents,
+        platformFeeBps: feeBps,
         recipientOwnerAccountId,
         createdAt: { gt: new Date(Date.now() - OPEN_PURCHASE_REUSE_MS) },
       },
@@ -364,6 +373,7 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
       amountCents: stream.priceInCents,
       currency: 'USD',
       platformFeeCents: split.platformFeeCents,
+      platformFeeBps: feeBps,
       processorFeeCents: split.processorFeeCents,
       ownerNetCents: split.ownerNetCents,
       status: 'created',

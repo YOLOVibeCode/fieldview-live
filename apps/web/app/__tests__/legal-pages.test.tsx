@@ -54,7 +54,7 @@ describe('legal pages content', () => {
     expect(agreement).toContain('Effective version: v2');
     expect(agreement).toContain('Noctusoft Store');
     expect(agreement).toContain('Stripe Connected Account Agreement');
-    expect(agreement).toContain('10% of each purchase price');
+    expect(agreement).toContain('{example.feeLabel} of each purchase price');
     expect(agreement).not.toMatch(/Square/);
   });
 });
