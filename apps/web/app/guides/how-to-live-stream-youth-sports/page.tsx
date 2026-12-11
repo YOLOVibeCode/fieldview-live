@@ -98,6 +98,7 @@ export default function LiveStreamGuidePage() {
               href="/owners/register"
               className="inline-flex items-center justify-center rounded-lg bg-primary px-6 py-3 text-base font-semibold text-primary-foreground shadow hover:bg-primary/90"
               data-testid="link-guide-register"
+              data-umami-event="signup-click"
             >
               Get started
             </Link>

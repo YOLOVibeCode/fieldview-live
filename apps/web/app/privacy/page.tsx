@@ -60,6 +60,11 @@ export default function PrivacyPage() {
             Noctusoft Store send us. We do not store card numbers, CVVs, or other card data.
           </li>
           <li>
+            <strong>Page visits.</strong> We count page visits on our public pages with Umami, an open-source counter we
+            run on our own server. It sets no cookies, is not used on signed-in pages or children&apos;s game pages, and
+            does not collect names, emails or IP addresses we can tie to you.
+          </li>
+          <li>
             <strong>Chat and scoreboard.</strong> Messages, display names, and the scores and team names people type
             during a game.
           </li>

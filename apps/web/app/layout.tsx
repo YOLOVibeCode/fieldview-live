@@ -7,6 +7,7 @@ import { FeedbackWidget } from '@/components/FeedbackWidget';
 import { PublicLegalFooter } from '@/components/PublicLegalFooter';
 import { TrakletWidget } from '@/components/TrakletWidget';
 import { VersionDisplay } from '@/components/VersionDisplay';
+import { VisitorCounter } from '@/components/VisitorCounter';
 
 import { EnvChrome } from '../lib/env-chrome/EnvChrome';
 import { badgeFor, type AppEnv } from '../lib/env-chrome/chrome';
@@ -73,6 +74,7 @@ export default function RootLayout({
         <TrakletWidget />
         <FeedbackWidget />
         <VersionDisplay />
+        <VisitorCounter />
       </body>
     </html>
   );
