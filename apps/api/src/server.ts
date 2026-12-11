@@ -44,6 +44,7 @@ import { createPublicGamesRouter } from './routes/public.games';
 import { createPublicPurchasesRouter } from './routes/public.purchases';
 import { createWatchRouter } from './routes/public.watch';
 import { createPublicWatchLinksRouter } from './routes/public.watch-links';
+import { createRobotsRouter } from './routes/robots';
 import { createStreamLinksRouter } from './routes/stream-links';
 import { createDirectRouter } from './routes/direct';
 import { createDirectLifecycleRouter } from './routes/direct-lifecycle';
@@ -123,6 +124,7 @@ app.use(express.json({
 app.use(pinoHttp({ logger }));
 
 // Routes
+app.use('/', createRobotsRouter()); // robots.txt: first, before any auth or rate limit
 app.use('/', createHealthRouter());
 app.use('/api/admin', createAdminRouter());
 app.use('/api/admin/config', createAdminConfigRouter());
