@@ -6,9 +6,16 @@ import { PublicHeader } from '@/components/PublicHeader';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { fetchPlatformFeeBps } from '@/lib/platform-fee';
 
+import { pageMetadata } from '../../lib/seo';
+
+const SCHOOLS_TITLE = 'Live Stream School Games for Parents';
+const SCHOOLS_DESCRIPTION =
+  'Record a school game, hand parents one watch link, and raise money with pay-per-view. Works with a Veo camera.';
+
 export const metadata: Metadata = {
-  title: 'For schools',
-  description: 'Record a school game, hand parents one watch link, and raise money with pay-per-view.',
+  title: SCHOOLS_TITLE,
+  description: SCHOOLS_DESCRIPTION,
+  ...pageMetadata({ path: '/schools', title: SCHOOLS_TITLE, description: SCHOOLS_DESCRIPTION }),
 };
 
 export default async function SchoolsPage() {
