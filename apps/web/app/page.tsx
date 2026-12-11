@@ -46,6 +46,7 @@ export default function HomePage() {
               href="/owners/register"
               className="inline-flex items-center justify-center rounded-lg bg-primary px-8 py-4 text-base sm:text-lg font-semibold text-primary-foreground shadow-lg hover:bg-primary/90 transition-all duration-200 hover:shadow-xl active:scale-[0.98]"
               data-testid="link-owner-register"
+              data-umami-event="signup-click"
             >
               Get Started
             </Link>
