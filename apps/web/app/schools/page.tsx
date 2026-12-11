@@ -88,6 +88,7 @@ export default async function SchoolsPage() {
                 href="/owners/register"
                 className="inline-flex items-center justify-center rounded-lg bg-primary px-6 py-3 text-base font-semibold text-primary-foreground shadow hover:bg-primary/90"
                 data-testid="link-schools-register"
+                data-umami-event="signup-click"
               >
                 Start with a free game
               </Link>
