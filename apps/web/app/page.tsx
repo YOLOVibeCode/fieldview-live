@@ -1,11 +1,27 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { OperatedBy } from '@/components/OperatedBy';
 import { PublicHeader } from '@/components/PublicHeader';
 
+import {
+  GUIDE_PATH,
+  SEO_DESCRIPTION,
+  SEO_TITLE,
+  jsonLdScript,
+  pageMetadata,
+  softwareApplicationJsonLd,
+} from '../lib/seo';
+
+export const metadata: Metadata = pageMetadata({ path: '/', title: SEO_TITLE, description: SEO_DESCRIPTION });
+
 export default function HomePage() {
   return (
     <div className="min-h-screen flex flex-col" data-testid="container-home">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: jsonLdScript(softwareApplicationJsonLd()) }}
+      />
       <PublicHeader />
 
       <main className="flex-1 flex flex-col items-center justify-center px-4 sm:px-6 lg:px-8 py-12 sm:py-16 lg:py-24 gradient-primary">
@@ -41,6 +57,43 @@ export default function HomePage() {
               For schools
             </Link>
           </div>
+
+          <section
+            className="max-w-2xl mx-auto pt-6 sm:pt-8 space-y-4 text-left text-sm sm:text-base text-muted-foreground"
+            aria-labelledby="heading-how-it-works"
+            data-testid="section-how-it-works"
+          >
+            <h2 id="heading-how-it-works" className="font-semibold text-base sm:text-lg text-foreground text-center">
+              How to live stream your team&apos;s games
+            </h2>
+            <ol className="list-decimal list-outside pl-6 space-y-2" data-testid="list-how-it-works">
+              <li>
+                Make a team page. The team gets one link that stays the same all season, so parents save it once.
+              </li>
+              <li>Connect your Veo camera, or add an HLS stream address from another setup.</li>
+              <li>Add the game (opponent, date, home or away) and send the link by text, email, or a school note.</li>
+              <li>Parents open the link, put in a name and email, and watch live on a phone or computer.</li>
+            </ol>
+            <h3 className="font-semibold text-foreground">Free games or paid games</h3>
+            <p data-testid="text-home-free-or-paid">
+              Keep a game free, or set a price and parents pay once to watch that game. Parents pay through Stripe, and
+              the money goes straight to the team&apos;s own connected account. FieldView takes a platform fee and never
+              holds the money.
+            </p>
+            <h3 className="font-semibold text-foreground">During the game</h3>
+            <p data-testid="text-home-during-game">
+              The score shows on the video, and parents and fans can chat while they watch.
+            </p>
+            <p className="text-center">
+              <Link
+                href={GUIDE_PATH}
+                className="underline underline-offset-4 hover:text-foreground"
+                data-testid="link-home-guide"
+              >
+                Step-by-step guide: how to live stream a youth sports game
+              </Link>
+            </p>
+          </section>
 
           <section
             className="max-w-2xl mx-auto pt-6 sm:pt-8 space-y-2 text-sm sm:text-base text-muted-foreground"

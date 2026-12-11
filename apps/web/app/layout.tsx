@@ -11,6 +11,7 @@ import { VersionDisplay } from '@/components/VersionDisplay';
 import { EnvChrome } from '../lib/env-chrome/EnvChrome';
 import { badgeFor, type AppEnv } from '../lib/env-chrome/chrome';
 import { resolveServerEnv } from '../lib/env-chrome/resolve';
+import { SEO_DESCRIPTION, SEO_TITLE, SITE_NAME, SITE_URL } from '../lib/seo';
 
 const inter = Inter({
   subsets: ['latin'],
@@ -18,24 +19,28 @@ const inter = Inter({
   variable: '--font-inter',
 });
 
-const BASE_TITLE = 'FieldView.Live';
-const BASE_DESCRIPTION = 'Monetization platform for youth sports live streaming';
-
 export function generateMetadata(): Metadata {
   const env: AppEnv = resolveServerEnv();
   const badge = badgeFor(env);
   const prefix = badge ? `[${badge.short}] ` : '';
   return {
+    metadataBase: new URL(SITE_URL),
     title: {
-      template: `${prefix}%s`,
-      default: `${prefix}${BASE_TITLE}`,
+      template: `${prefix}%s | ${SITE_NAME}`,
+      default: `${prefix}${SEO_TITLE}`,
     },
-    description: BASE_DESCRIPTION,
+    description: SEO_DESCRIPTION,
+    // Share-card title and text are set per page (home, schools, guide) so a
+    // shared link never shows another page's title.
+    openGraph: { type: 'website', siteName: SITE_NAME },
+    twitter: { card: 'summary' },
+    // Only production is open to search engines; UAT, dev and local are not.
+    ...(env === 'production' ? {} : { robots: { index: false, follow: false } }),
     manifest: '/manifest.json',
     appleWebApp: {
       capable: true,
       statusBarStyle: 'default',
-      title: BASE_TITLE,
+      title: SITE_NAME,
     },
   };
 }
