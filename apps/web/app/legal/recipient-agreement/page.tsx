@@ -1,7 +1,7 @@
 import { dollarSaleExample, fetchPlatformFeeBps } from '@/lib/platform-fee';
 
 export const metadata = {
-  title: 'Recipient (Payouts) Agreement — FieldView',
+  title: 'Recipient (Payouts) Agreement',
 };
 
 const STRIPE_CONNECTED_ACCOUNT_AGREEMENT = 'https://stripe.com/connect-account/legal';

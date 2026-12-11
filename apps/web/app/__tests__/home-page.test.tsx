@@ -68,4 +68,24 @@ describe('HomePage', () => {
     expect(screen.getByTestId('text-project-nature-security')).toHaveTextContent(/Stripe/);
     expect(screen.getByTestId('text-project-nature-security')).not.toHaveTextContent(/Square/);
   });
+
+  it('explains how it works in text search engines can read', () => {
+    render(<HomePage />);
+
+    const how = screen.getByTestId('section-how-it-works');
+    expect(how).toHaveTextContent(/live stream your team/i);
+    expect(how).toHaveTextContent(/Veo/);
+    expect(how).toHaveTextContent(/one link/i);
+    expect(screen.getByTestId('text-home-free-or-paid')).toHaveTextContent(/Stripe/);
+    expect(screen.getByTestId('text-home-free-or-paid')).not.toHaveTextContent(/Square/);
+    expect(screen.getByTestId('link-home-guide')).toHaveAttribute('href', '/guides/how-to-live-stream-youth-sports');
+  });
+
+  it('carries the app structured data', () => {
+    const { container } = render(<HomePage />);
+
+    const ld = container.querySelector('script[type="application/ld+json"]');
+    expect(ld).not.toBeNull();
+    expect(JSON.parse(ld?.textContent ?? '{}')).toMatchObject({ '@type': 'SoftwareApplication', name: 'FieldView.Live' });
+  });
 });
