@@ -24,11 +24,14 @@ export const GUIDE_DESCRIPTION =
 export const SITEMAP_PATHS: readonly string[] = ['/', '/schools', GUIDE_PATH, '/privacy', '/terms', '/sms'];
 
 /**
- * Signed-in areas, private watch links, checkout, tests and demos. Team watch
- * pages (/direct, /lite, /watch, /<org>/<team>) are left crawlable but are not
- * listed in the sitemap.
+ * Signed-in areas, team watch pages, private watch links, checkout, tests and
+ * demos. Team watch pages also carry noindex (see isTeamPagePath).
  */
 export const NO_CRAWL_PATHS: readonly string[] = [
+  '/direct/',
+  '/lite/',
+  '/watch/',
+  '/game/',
   '/account',
   '/owners/',
   '/superadmin',
@@ -54,6 +57,70 @@ export const NO_CRAWL_PATHS: readonly string[] = [
 
 /** Pages inside a blocked prefix that should stay crawlable. */
 export const CRAWL_EXCEPTIONS: readonly string[] = ['/owners/register'];
+
+/** Metadata for pages that show a team's or a kid's game: never in search, on any host. */
+export const NOINDEX_METADATA = { robots: { index: false, follow: false } } as const;
+export const NOINDEX_HEADER_VALUE = 'noindex, nofollow';
+
+/** First path segments of pages that show a team's games or streams. */
+export const TEAM_PAGE_SEGMENTS: readonly string[] = ['direct', 'lite', 'watch', 'stream', 'play', 'game', 'tchs'];
+
+/**
+ * Every fixed first path segment the app serves (top-level folders, including
+ * those inside route groups such as (admin) and (public)). A two-segment path
+ * whose first segment is not here is the /<org>/<team> watch page.
+ * A unit test checks this list against the app folder.
+ */
+export const KNOWN_TOP_LEVEL_SEGMENTS: readonly string[] = [
+  'account',
+  'api',
+  'checkout',
+  'console',
+  'coupons',
+  'demo',
+  'demo-complete',
+  'direct',
+  'forgot-password',
+  'game',
+  'guides',
+  'legal',
+  'lite',
+  'login',
+  'mfa',
+  'owners',
+  'play',
+  'poc',
+  'privacy',
+  'purchases',
+  'reset-password',
+  'revenue',
+  'schools',
+  'settings',
+  'sms',
+  'stream',
+  'superadmin',
+  'tchs',
+  'terms',
+  'test',
+  'test-player',
+  'theme-demo',
+  'verify',
+  'verify-access',
+  'watch',
+];
+
+/** True for any page that shows a team's or a kid's game: these stay out of search on every host. */
+export function isTeamPagePath(pathname: string): boolean {
+  const segments = String(pathname ?? '')
+    .split('?')[0]
+    .split('/')
+    .filter(Boolean)
+    .map((seg) => seg.toLowerCase());
+  if (segments.length === 0) return false;
+  if (TEAM_PAGE_SEGMENTS.includes(segments[0])) return true;
+  // /<org>/<team>: the catch-all team page at the root.
+  return segments.length === 2 && !KNOWN_TOP_LEVEL_SEGMENTS.includes(segments[0]) && !/^[_.]/.test(segments[0]);
+}
 
 const PRODUCTION_HOST = /^(www\.)?fieldview\.live$/i;
 

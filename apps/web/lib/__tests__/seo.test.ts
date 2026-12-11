@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -8,6 +8,7 @@ import {
   GUIDE_DESCRIPTION,
   GUIDE_PATH,
   GUIDE_TITLE,
+  KNOWN_TOP_LEVEL_SEGMENTS,
   NO_CRAWL_PATHS,
   SEO_DESCRIPTION,
   SEO_TITLE,
@@ -16,6 +17,7 @@ import {
   SITEMAP_PATHS,
   guideJsonLd,
   isIndexable,
+  isTeamPagePath,
   jsonLdScript,
   pageMetadata,
   robotsFor,
@@ -155,5 +157,73 @@ describe('pageMetadata', () => {
     expect(m.alternates.canonical).toBe('/schools');
     expect(m.openGraph).toMatchObject({ url: '/schools', title: 'School games', description: 'For schools.', siteName: SITE_NAME, type: 'website' });
     expect(m.twitter).toMatchObject({ card: 'summary', title: 'School games' });
+  });
+});
+
+const TEAM_PAGES = [
+  '/direct/tchs',
+  '/direct/tchs/soccer-20261212',
+  '/lite/tchs',
+  '/watch/denton/diablos',
+  '/watch/denton/diablos/ABC123',
+  '/stream/some-token',
+  '/play/playback-id',
+  '/game/0b7d5c1e',
+  '/tchs',
+  '/tchs/update',
+  '/denton/diablos',
+  '/Denton/Diablos/',
+];
+
+const INDEXABLE_PAGES = [
+  '/',
+  '/schools',
+  GUIDE_PATH,
+  '/owners/register',
+  '/privacy',
+  '/terms',
+  '/sms',
+];
+
+describe('isTeamPagePath', () => {
+  it('catches every page that shows a team or a kid game', () => {
+    for (const p of TEAM_PAGES) expect(isTeamPagePath(p), p).toBe(true);
+  });
+
+  it('leaves the public marketing, sign-up and policy pages alone', () => {
+    for (const p of [...INDEXABLE_PAGES, '/owners/login', '/legal/recipient-agreement', '/purchases/abc', '/checkout/x/payment', '/.well-known/apple-app-site-association', '/_next/static/x']) {
+      expect(isTeamPagePath(p), p).toBe(false);
+    }
+  });
+
+  it('knows every fixed top-level folder in the app, so /<org>/<team> is told apart from real pages', () => {
+    const entries = readdirSync(APP_DIR, { withFileTypes: true }).filter((e) => e.isDirectory());
+    const found = new Set<string>();
+    for (const e of entries) {
+      if (e.name === '__tests__' || e.name.startsWith('[')) continue;
+      if (e.name.startsWith('(')) {
+        for (const child of readdirSync(path.join(APP_DIR, e.name), { withFileTypes: true })) {
+          if (child.isDirectory() && !child.name.startsWith('[') && child.name !== '__tests__') found.add(child.name);
+        }
+        continue;
+      }
+      found.add(e.name);
+    }
+    expect([...KNOWN_TOP_LEVEL_SEGMENTS].sort()).toEqual([...found].sort());
+  });
+});
+
+describe('team pages in robots.txt and the sitemap', () => {
+  it('disallows the fixed team page prefixes on production', () => {
+    const disallow = asList(rule(robotsFor('production', 'fieldview.live')).disallow);
+    for (const p of ['/direct/', '/lite/', '/watch/', '/stream/', '/play/', '/game/']) expect(disallow).toContain(p);
+  });
+
+  it('keeps every team page out of the sitemap, and every listed page indexable', () => {
+    for (const p of SITEMAP_PATHS) expect(isTeamPagePath(p), p).toBe(false);
+    for (const p of INDEXABLE_PAGES) {
+      const blocked = NO_CRAWL_PATHS.some((d) => p.startsWith(d)) && !CRAWL_EXCEPTIONS.includes(p);
+      expect(blocked, `${p} stays crawlable`).toBe(false);
+    }
   });
 });
