@@ -296,7 +296,7 @@ describe('POST /api/direct/:slug/access-link — email a buyer their watch link'
     );
     expect(entFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ purchase: { viewerId: { in: ['viewer-1'] }, directStreamId: 'ds-paid' } }),
+        where: expect.objectContaining({ purchase: { viewerId: { in: ['viewer-1'] }, directStreamId: 'ds-paid', directStreamEventId: null } }),
       }),
     );
     expect(sendEmail).toHaveBeenCalledTimes(1);
@@ -374,9 +374,145 @@ describe('POST /api/direct/:slug/checkout — never charge a parent who already 
         where: expect.objectContaining({
           status: 'active',
           validTo: { gte: expect.any(Date) },
-          purchase: { viewerId: { in: ['viewer-1'] }, directStreamId: 'ds-paid' },
+          purchase: { viewerId: { in: ['viewer-1'] }, directStreamId: 'ds-paid', directStreamEventId: null },
         }),
       }),
     );
   });
 });
+
+describe('one game at a time', () => {
+  const game = (over: Record<string, unknown> = {}) => ({
+    id: 'ev-1',
+    eventSlug: 'game-1',
+    status: 'active',
+    title: 'TCHS vs Rovers',
+    streamUrl: EVENT_URL,
+    paywallEnabled: null,
+    priceInCents: null,
+    paywallMessage: null,
+    ...over,
+  });
+  const ticket = (directStreamEventId: string | null) =>
+    validEntitlement({ purchase: { directStreamId: 'ds-paid', directStreamEventId } });
+  const bootstrap = (token?: string) => {
+    const r = request(app()).get('/api/direct/paid-stream/game-1/bootstrap');
+    return token ? r.set('x-fieldview-access', token) : r;
+  };
+
+  it('plays a free game on a paid team page with no ticket', async () => {
+    dsFindUnique.mockResolvedValue(paywalledStream());
+    eventFindUnique.mockResolvedValue(game({ paywallEnabled: false }));
+
+    const res = await bootstrap();
+
+    expect(res.body).toMatchObject({ paywallEnabled: false, streamLocked: false, streamUrl: EVENT_URL });
+  });
+
+  it("locks a paid game on a free team page and shows the game's price and scope", async () => {
+    dsFindUnique.mockResolvedValue(paywalledStream({ paywallEnabled: false, priceInCents: 0 }));
+    eventFindUnique.mockResolvedValue(game({ paywallEnabled: true, priceInCents: 500, paywallMessage: 'Senior night' }));
+
+    const res = await bootstrap();
+
+    expect(res.body).toMatchObject({
+      paywallEnabled: true,
+      priceInCents: 500,
+      paywallMessage: 'Senior night',
+      paywallScope: 'game',
+      streamLocked: true,
+      streamUrl: null,
+    });
+    expect(res.body.muxPlaybackId).toBeNull();
+  });
+
+  it('follows the team page when the game says nothing', async () => {
+    dsFindUnique.mockResolvedValue(paywalledStream());
+    eventFindUnique.mockResolvedValue(game());
+
+    const res = await bootstrap();
+
+    expect(res.body).toMatchObject({ paywallEnabled: true, priceInCents: 4999, streamLocked: true });
+  });
+
+  it('opens a game for the ticket bought for it', async () => {
+    dsFindUnique.mockResolvedValue(paywalledStream());
+    eventFindUnique.mockResolvedValue(game());
+    entFindUnique.mockResolvedValue(ticket('ev-1'));
+
+    expect((await bootstrap('tok')).body).toMatchObject({ streamLocked: false, streamUrl: EVENT_URL });
+  });
+
+  it('keeps a game locked for a ticket bought for another game', async () => {
+    dsFindUnique.mockResolvedValue(paywalledStream());
+    eventFindUnique.mockResolvedValue(game());
+    entFindUnique.mockResolvedValue(ticket('ev-2'));
+
+    expect((await bootstrap('tok')).body).toMatchObject({ streamLocked: true, streamUrl: null });
+  });
+
+  it('still opens a game for an older team-wide ticket', async () => {
+    dsFindUnique.mockResolvedValue(paywalledStream());
+    eventFindUnique.mockResolvedValue(game());
+    entFindUnique.mockResolvedValue(ticket(null));
+
+    expect((await bootstrap('tok')).body).toMatchObject({ streamLocked: false });
+  });
+
+  it('does not let a ticket for a game open the team page', async () => {
+    dsFindUnique.mockResolvedValue(paywalledStream());
+    entFindUnique.mockResolvedValue(ticket('ev-1'));
+
+    const res = await request(app()).get('/api/direct/paid-stream/bootstrap').set('x-fieldview-access', 'tok');
+
+    expect(res.body).toMatchObject({ streamLocked: true, streamUrl: null });
+  });
+
+  it('verify-access: a free game needs no ticket, a paid one needs its own', async () => {
+    dsFindUnique.mockResolvedValue(paywalledStream());
+    eventFindUnique.mockResolvedValue(game({ paywallEnabled: false }));
+    const free = await request(app()).get('/api/direct/paid-stream/game-1/verify-access');
+    expect(free.body).toMatchObject({ hasAccess: true, reason: 'no_paywall' });
+
+    eventFindUnique.mockResolvedValue(game());
+    entFindUnique.mockResolvedValue(ticket('ev-2'));
+    const wrong = await request(app()).get('/api/direct/paid-stream/game-1/verify-access').set('x-fieldview-access', 'tok');
+    expect(wrong.body).toMatchObject({ hasAccess: false });
+    expect(wrong.body.streamUrl).toBeUndefined();
+
+    entFindUnique.mockResolvedValue(ticket('ev-1'));
+    const right = await request(app()).get('/api/direct/paid-stream/game-1/verify-access').set('x-fieldview-access', 'tok');
+    expect(right.body).toMatchObject({ hasAccess: true, streamUrl: EVENT_URL });
+  });
+
+  it('checkout from a game page looks for a ticket for that game, and emails its link', async () => {
+    dsFindUnique.mockResolvedValue(paywalledStream());
+    eventFindUnique.mockResolvedValue(game());
+    viewerFindMany.mockResolvedValue([{ id: 'viewer-1' }]);
+    entFindFirst.mockResolvedValue({ tokenId: 'tok-1' });
+
+    const res = await request(app())
+      .post('/api/direct/paid-stream/game-1/checkout')
+      .send({ email: 'b@example.com', firstName: 'B', lastName: 'C' });
+
+    expect(res.body).toEqual({ alreadyPaid: true });
+    expect(entFindFirst.mock.calls[0][0].where.purchase).toMatchObject({
+      directStreamId: 'ds-paid',
+      OR: [{ directStreamEventId: 'ev-1' }, { directStreamEventId: null }],
+    });
+    expect(sendEmail.mock.calls[0][0].text).toContain('/direct/paid-stream/game-1?access=tok-1');
+  });
+
+  it('checkout for a game that does not exist is a 404, not a charge', async () => {
+    dsFindUnique.mockResolvedValue(paywalledStream());
+    eventFindUnique.mockResolvedValue(null);
+
+    const res = await request(app())
+      .post('/api/direct/paid-stream/nope/checkout')
+      .send({ email: 'b@example.com', firstName: 'B', lastName: 'C' });
+
+    expect(res.status).toBe(404);
+    expect(createDirectStreamCheckout).not.toHaveBeenCalled();
+  });
+});
+

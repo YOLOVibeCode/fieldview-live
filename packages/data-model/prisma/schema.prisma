@@ -197,6 +197,7 @@ model Purchase {
   channelId                 String? @db.Uuid // Added for watch-link purchases
   eventId                   String? @db.Uuid // Added for event-scoped purchases
   directStreamId            String? @db.Uuid // 🆕 For DirectStream paywall purchases
+  directStreamEventId       String? @db.Uuid // Set when bought for one game; null = the whole team page (older purchases)
   viewerId                  String  @db.Uuid
   amountCents               Int
   currency                  String  @default("USD")
@@ -237,6 +238,7 @@ model Purchase {
   channel         WatchChannel?    @relation(fields: [channelId], references: [id])
   event           Event?           @relation(fields: [eventId], references: [id])
   directStream    DirectStream?    @relation(fields: [directStreamId], references: [id]) // 🆕
+  directStreamEvent DirectStreamEvent? @relation(fields: [directStreamEventId], references: [id], onDelete: SetNull)
   viewer          ViewerIdentity   @relation(fields: [viewerId], references: [id])
   couponCode      CouponCode?      @relation(fields: [couponCodeId], references: [id])
   entitlement     Entitlement?
@@ -247,6 +249,7 @@ model Purchase {
   @@index([channelId])
   @@index([eventId])
   @@index([directStreamId]) // 🆕
+  @@index([directStreamEventId])
   @@index([viewerId])
   @@index([status])
   @@index([recipientOwnerAccountId])
@@ -794,6 +797,7 @@ model DirectStreamEvent {
   scoreboard         GameScoreboard?
   registrations      DirectStreamRegistration[]
   verificationTokens EmailVerificationToken[]
+  purchases          Purchase[]
 
   @@unique([directStreamId, eventSlug]) // Ensure unique eventSlug per parent
   @@index([directStreamId])

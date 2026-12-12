@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  directGameAccessUntil,
   directStreamAccessUntil,
   GAME_ACCESS_HOURS,
   MIN_ACCESS_HOURS,
@@ -44,3 +45,28 @@ describe('directStreamAccessUntil', () => {
     expect(directStreamAccessUntil(now, [at(-30), at(72)])).toEqual(at(72 + GAME_ACCESS_HOURS));
   });
 });
+
+describe('directGameAccessUntil', () => {
+  it('lasts until two hours after the end time', () => {
+    expect(directGameAccessUntil(now, { scheduledStartAt: at(48), scheduledEndAt: at(50) })).toEqual(at(52));
+  });
+
+  it('assumes four hours when there is no end time', () => {
+    expect(directGameAccessUntil(now, { scheduledStartAt: at(48), scheduledEndAt: null })).toEqual(at(54));
+  });
+
+  it('covers a game that is already under way', () => {
+    expect(directGameAccessUntil(now, { scheduledStartAt: at(-1), scheduledEndAt: null })).toEqual(
+      new Date(now.getTime() + 24 * HOUR),
+    );
+  });
+
+  it('gives at least a day from the purchase, even for a game that is over', () => {
+    expect(directGameAccessUntil(now, { scheduledStartAt: at(-50), scheduledEndAt: at(-48) })).toEqual(at(24));
+  });
+
+  it('gives a day when the game has no time at all', () => {
+    expect(directGameAccessUntil(now, { scheduledStartAt: null, scheduledEndAt: null })).toEqual(at(24));
+  });
+});
+

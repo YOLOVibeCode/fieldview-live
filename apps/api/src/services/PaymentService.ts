@@ -15,6 +15,7 @@ import { getOwnerPaymentsReadiness } from '../lib/payments-readiness';
 import { logger } from '../lib/logger';
 import { prisma } from '../lib/prisma';
 import { parseDirectKey } from '../lib/direct-slug';
+import { resolvePaywall } from '../lib/paywall-state';
 import type { IEntitlementReader, IEntitlementWriter } from '../repositories/IEntitlementRepository';
 import type { IGameReader } from '../repositories/IGameRepository';
 import type { IPurchaseReader, IPurchaseWriter } from '../repositories/IPurchaseRepository';
@@ -276,7 +277,7 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
     returnUrl?: string
   ): Promise<CheckoutResponse> {
     // An event page sends `parent/event`; the purchase belongs to the parent stream.
-    const { key: pageKey, parentSlug } = parseDirectKey(directStreamSlug);
+    const { key: pageKey, parentSlug, eventSlug } = parseDirectKey(directStreamSlug);
     const stream = await prisma.directStream.findUnique({
       where: { slug: parentSlug },
       include: { ownerAccount: true },
@@ -286,8 +287,19 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
       throw new NotFoundError('DirectStream not found');
     }
 
+    // From a game page the ticket is for that one game, at that game's price.
+    const event = eventSlug
+      ? await prisma.directStreamEvent.findUnique({
+          where: { directStreamId_eventSlug: { directStreamId: stream.id, eventSlug } },
+        })
+      : null;
+    if (eventSlug && (!event || event.status !== 'active')) {
+      throw new NotFoundError('Game not found');
+    }
+    const paywall = resolvePaywall({ stream, event });
+
     // Check if paywall is enabled
-    if (!stream.paywallEnabled || stream.priceInCents <= 0) {
+    if (!paywall.active || paywall.priceInCents <= 0) {
       throw new BadRequestError('Paywall not enabled for this stream');
     }
 
@@ -328,7 +340,7 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
 
     // Calculate marketplace split at the coach's fee rate
     const feeBps = await this.feeReader.feeBpsForOwner(ownerAccount.id);
-    const split = calculateMarketplaceSplit(stream.priceInCents, feeBps);
+    const split = calculateMarketplaceSplit(paywall.priceInCents, feeBps);
 
     // Determine recipient based on account type (same logic as Game/Channel)
     let recipientOwnerAccountId: string = ownerAccount.id;
@@ -356,9 +368,10 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
     const openPurchase = await prisma.purchase.findFirst({
       where: {
         directStreamId: stream.id,
+        directStreamEventId: paywall.eventId,
         viewerId: viewer.id,
         status: 'created',
-        amountCents: stream.priceInCents,
+        amountCents: paywall.priceInCents,
         platformFeeBps: feeBps,
         recipientOwnerAccountId,
         createdAt: { gt: new Date(Date.now() - OPEN_PURCHASE_REUSE_MS) },
@@ -369,8 +382,9 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
     // Create purchase record for DirectStream paywall
     const purchase = openPurchase ?? await this.purchaseWriter.create({
       directStreamId: stream.id,  // 🆕 Link to DirectStream
+      directStreamEventId: paywall.eventId,
       viewerId: viewer.id,
-      amountCents: stream.priceInCents,
+      amountCents: paywall.priceInCents,
       currency: 'USD',
       platformFeeCents: split.platformFeeCents,
       platformFeeBps: feeBps,
@@ -387,7 +401,7 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
       reused: Boolean(openPurchase),
       directStreamSlug,
       viewerEmail,
-      amountCents: stream.priceInCents,
+      amountCents: paywall.priceInCents,
       recipientType,
     }, 'DirectStream paywall checkout created');
 

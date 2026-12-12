@@ -270,6 +270,10 @@ export interface OwnerGameSummary {
   scoreboardHomeAccentColor?: string | null;
   scoreboardAwayColor?: string | null;
   scoreboardAwayAccentColor?: string | null;
+  /** null = follows the team page. */
+  paywallEnabled?: boolean | null;
+  priceInCents?: number | null;
+  paywallMessage?: string | null;
 }
 
 /** What the coach form can send for a game; on an edit, only what changed. */
@@ -286,6 +290,10 @@ export interface OwnerGameInput {
   homeAccent?: string | null;
   awayColor?: string | null;
   awayAccent?: string | null;
+  /** Owners only. null = follow the team page. */
+  paywallEnabled?: boolean | null;
+  priceInCents?: number | null;
+  paywallMessage?: string | null;
 }
 
 export interface OwnerDirectStreamSummary {

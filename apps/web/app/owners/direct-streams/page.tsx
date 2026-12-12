@@ -478,7 +478,7 @@ export default function OwnerDirectStreamsPage() {
                         {s.status === 'active' && ownerToken && (
                           <tr data-testid={`row-team-games-${s.slug}`}>
                             <td colSpan={6} className="px-3 py-3 border-t bg-background" onClick={(e) => e.stopPropagation()}>
-                              <TeamGamesPanel teamPageId={s.id} teamSlug={s.slug} ownerToken={ownerToken} />
+                              <TeamGamesPanel teamPageId={s.id} teamSlug={s.slug} ownerToken={ownerToken} canSetPrice={ownerLevel === 'owner'} />
                             </td>
                           </tr>
                         )}

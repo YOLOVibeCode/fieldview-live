@@ -251,3 +251,102 @@ describe('TeamGamesPanel schedule', () => {
     expect(listGames.mock.calls.length).toBeGreaterThan(1);
   });
 });
+
+describe('TeamGamesPanel prices', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    createGame.mockResolvedValue({ game: row('x', FUTURE_A) });
+    updateGame.mockResolvedValue({ game: row('x', FUTURE_A) });
+  });
+
+  async function open(games: ReturnType<typeof row>[], canSetPrice: boolean) {
+    listGames.mockResolvedValue({ games });
+    render(<TeamGamesPanel teamPageId="page-1" teamSlug="stingquinn" ownerToken="jwt" canSetPrice={canSetPrice} />);
+    await waitFor(() => expect(listGames).toHaveBeenCalled());
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+
+  function fillGame() {
+    fireEvent.change(screen.getByTestId('input-opponent-stingquinn'), { target: { value: 'FC Storm' } });
+    fireEvent.change(screen.getByTestId('input-kickoff-stingquinn'), { target: { value: '2099-03-01T10:00' } });
+  }
+
+  it('shows each game as free, paid or following the team page', async () => {
+    await open(
+      [
+        row('a', FUTURE_A, { paywallEnabled: false }),
+        row('b', FUTURE_B, { paywallEnabled: true, priceInCents: 550 }),
+        row('c', '2099-05-01T16:00:00.000Z'),
+      ],
+      true
+    );
+    expect(screen.getByTestId('badge-game-price-a')).toHaveTextContent('Free');
+    expect(screen.getByTestId('badge-game-price-b')).toHaveTextContent('$5.50');
+    expect(screen.queryByTestId('badge-game-price-c')).not.toBeInTheDocument();
+  });
+
+  it('lets an owner make a new game paid', async () => {
+    await open([], true);
+    fillGame();
+    fireEvent.change(screen.getByTestId('dropdown-ticket-stingquinn'), { target: { value: 'paid' } });
+    fireEvent.change(screen.getByTestId('input-game-price-stingquinn'), { target: { value: '5' } });
+    fireEvent.click(screen.getByTestId('btn-add-game-stingquinn'));
+    await waitFor(() => expect(createGame).toHaveBeenCalled());
+    expect(createGame.mock.calls[0]![2]).toMatchObject({ paywallEnabled: true, priceInCents: 500 });
+  });
+
+  it('lets an owner make a game free', async () => {
+    await open([], true);
+    fillGame();
+    fireEvent.change(screen.getByTestId('dropdown-ticket-stingquinn'), { target: { value: 'free' } });
+    fireEvent.click(screen.getByTestId('btn-add-game-stingquinn'));
+    await waitFor(() => expect(createGame).toHaveBeenCalled());
+    expect(createGame.mock.calls[0]![2]).toMatchObject({ paywallEnabled: false });
+  });
+
+  it('sends no money fields when the owner leaves it on the team page default', async () => {
+    await open([], true);
+    fillGame();
+    fireEvent.click(screen.getByTestId('btn-add-game-stingquinn'));
+    await waitFor(() => expect(createGame).toHaveBeenCalled());
+    const body = createGame.mock.calls[0]![2] as Record<string, unknown>;
+    expect('paywallEnabled' in body).toBe(false);
+    expect('priceInCents' in body).toBe(false);
+  });
+
+  it('keeps the button off for a price under $1', async () => {
+    await open([], true);
+    fillGame();
+    fireEvent.change(screen.getByTestId('dropdown-ticket-stingquinn'), { target: { value: 'paid' } });
+    fireEvent.change(screen.getByTestId('input-game-price-stingquinn'), { target: { value: '0.5' } });
+    expect(screen.getByTestId('btn-add-game-stingquinn')).toBeDisabled();
+    expect(screen.getByTestId('error-game-price-stingquinn')).toBeInTheDocument();
+  });
+
+  it('shows a manager no price control and never sends one', async () => {
+    await open([row('a', FUTURE_A, { paywallEnabled: true, priceInCents: 500 })], false);
+    expect(screen.queryByTestId('dropdown-ticket-stingquinn')).not.toBeInTheDocument();
+    expect(screen.getByTestId('notice-owner-only-game-price-stingquinn')).toBeInTheDocument();
+    expect(screen.getByTestId('badge-game-price-a')).toHaveTextContent('$5.00');
+    fillGame();
+    fireEvent.click(screen.getByTestId('btn-add-game-stingquinn'));
+    await waitFor(() => expect(createGame).toHaveBeenCalled());
+    const body = createGame.mock.calls[0]![2] as Record<string, unknown>;
+    expect('paywallEnabled' in body).toBe(false);
+    expect('priceInCents' in body).toBe(false);
+  });
+
+  it('does not resend an unchanged price when editing a paid game', async () => {
+    await open([row('a', FUTURE_A, { paywallEnabled: true, priceInCents: 500 })], true);
+    fireEvent.click(screen.getByTestId('btn-edit-game-a'));
+    expect(screen.getByTestId('dropdown-ticket-stingquinn')).toHaveValue('paid');
+    expect(screen.getByTestId('input-game-price-stingquinn')).toHaveValue(5);
+    fireEvent.click(screen.getByTestId('btn-add-game-stingquinn'));
+    await waitFor(() => expect(updateGame).toHaveBeenCalled());
+    const body = updateGame.mock.calls[0]![3] as Record<string, unknown>;
+    expect('paywallEnabled' in body).toBe(false);
+    expect('priceInCents' in body).toBe(false);
+  });
+});

@@ -6,6 +6,10 @@ import type { DirectStream, DirectStreamEvent } from '@prisma/client';
 
 import { NotFoundError } from '../lib/errors';
 import {
+  assertPaymentsReadyForPaywall,
+  type OwnerPaymentsReadinessInput,
+} from '../lib/payments-readiness';
+import {
   buildGameSlug,
   gameScoreboardNames,
   gameTitle,
@@ -21,6 +25,10 @@ export interface OwnerGameDetails {
   homeAccent?: string | null;
   awayColor?: string | null;
   awayAccent?: string | null;
+  /** Money fields. The route keeps Managers from sending them. */
+  paywallEnabled?: boolean | null;
+  priceInCents?: number | null;
+  paywallMessage?: string | null;
 }
 
 export interface CreateOwnerGameInput extends OwnerGameDetails {
@@ -52,8 +60,27 @@ export class OwnerGameService {
     private events: Pick<
       DirectStreamEventService,
       'listEvents' | 'createEvent' | 'updateEvent' | 'archiveEvent'
-    >
+    >,
+    private payments?: {
+      paymentsOf(ownerAccountId: string): Promise<OwnerPaymentsReadinessInput | null>;
+    }
   ) {}
+
+  /** A game that charges needs the owner's payouts connected. Turning a game free is always fine. */
+  private async assertCanCharge(
+    ownerAccountId: string,
+    next: { paywallEnabled?: boolean | null; priceInCents?: number | null },
+    before?: { paywallEnabled: boolean | null; priceInCents: number | null }
+  ): Promise<void> {
+    if (!this.payments) return;
+    const touched = next.paywallEnabled !== undefined || next.priceInCents !== undefined;
+    if (!touched) return;
+    const enabled = next.paywallEnabled ?? before?.paywallEnabled ?? false;
+    const price = next.priceInCents ?? before?.priceInCents ?? 0;
+    const owner = await this.payments.paymentsOf(ownerAccountId);
+    if (!owner) return;
+    assertPaymentsReadyForPaywall(owner, enabled, price);
+  }
 
   async list(teamPageId: string, ownerAccountId: string): Promise<DirectStreamEvent[]> {
     await this.requireOwnedPage(teamPageId, ownerAccountId);
@@ -66,6 +93,7 @@ export class OwnerGameService {
     input: CreateOwnerGameInput
   ): Promise<DirectStreamEvent> {
     const stream = await this.requireOwnedPage(teamPageId, ownerAccountId);
+    await this.assertCanCharge(ownerAccountId, input);
     const existing = await this.events.listEvents(teamPageId, { status: 'all' });
     const eventSlug = buildGameSlug(
       input.startsAt,
@@ -91,6 +119,11 @@ export class OwnerGameService {
       scoreboardHomeAccentColor: input.homeAccent ?? (input.home ? ours.accent : undefined),
       scoreboardAwayColor: input.awayColor ?? (input.home ? undefined : ours.color),
       scoreboardAwayAccentColor: input.awayAccent ?? (input.home ? undefined : ours.accent),
+      ...sent({
+        paywallEnabled: input.paywallEnabled,
+        priceInCents: input.priceInCents,
+        paywallMessage: input.paywallMessage,
+      }),
     });
   }
 
@@ -106,6 +139,7 @@ export class OwnerGameService {
     if (!game) {
       throw new NotFoundError('Game not found');
     }
+    await this.assertCanCharge(ownerAccountId, input, game);
 
     const opponent =
       input.opponent ??
@@ -131,6 +165,9 @@ export class OwnerGameService {
         scoreboardHomeAccentColor: input.homeAccent,
         scoreboardAwayColor: input.awayColor,
         scoreboardAwayAccentColor: input.awayAccent,
+        paywallEnabled: input.paywallEnabled,
+        priceInCents: input.priceInCents,
+        paywallMessage: input.paywallMessage,
         // A new start time means the reminder has to go out again.
         reminderSentAt: input.startsAt ? null : undefined,
       }),

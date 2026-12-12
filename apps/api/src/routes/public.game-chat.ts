@@ -55,7 +55,7 @@ async function chatContext(gameId: string, tokenSlug: string): Promise<Participa
   const event = eventSlug && parentSlug === stream.slug
     ? await prisma.directStreamEvent.findUnique({
         where: { directStreamId_eventSlug: { directStreamId: stream.id, eventSlug } },
-        select: { chatEnabled: true, paywallEnabled: true, allowViewerScoreEdit: true, allowViewerNameEdit: true },
+        select: { id: true, chatEnabled: true, paywallEnabled: true, allowViewerScoreEdit: true, allowViewerNameEdit: true },
       })
     : null;
   return { parentSlug: stream.slug, stream, event };

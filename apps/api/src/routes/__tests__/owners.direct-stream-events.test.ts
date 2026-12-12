@@ -14,6 +14,19 @@ vi.mock('../../middleware/auth', () => ({
     req.ownerAccountId = 'owner-1';
     next();
   },
+  forbidManagerMoneyFields: (
+    req: Request & { body?: Record<string, unknown> },
+    res: Response,
+    next: NextFunction
+  ) => {
+    const asManager = (req.headers['x-test-role'] as string | undefined) === 'manager';
+    const touches = ['paywallEnabled', 'priceInCents', 'paywallMessage'].some((k) => req.body?.[k] !== undefined);
+    if (asManager && touches) {
+      res.status(403).json({ error: 'owner only' });
+      return;
+    }
+    next();
+  },
 }));
 
 vi.mock('../../lib/prisma', () => ({ prisma: {} }));
@@ -111,5 +124,48 @@ describe('owner games under a team page', () => {
         home: true,
       });
     expect(res.status).toBe(404);
+  });
+
+  it('refuses a manager who sets a price on a game', async () => {
+    const res = await request(app())
+      .post('/api/owners/direct-streams/page-1/games')
+      .set('x-test-role', 'manager')
+      .send({ opponent: 'FC Storm', startsAt: '2026-11-22T16:00:00.000Z', home: true, paywallEnabled: true, priceInCents: 500 });
+    expect(res.status).toBe(403);
+    expect(games.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a manager who changes the price on a game', async () => {
+    const res = await request(app())
+      .patch('/api/owners/direct-streams/page-1/games/game-1')
+      .set('x-test-role', 'manager')
+      .send({ priceInCents: 500 });
+    expect(res.status).toBe(403);
+    expect(games.update).not.toHaveBeenCalled();
+  });
+
+  it('lets a manager add a game with no money fields', async () => {
+    games.create.mockResolvedValue(GAME);
+    const res = await request(app())
+      .post('/api/owners/direct-streams/page-1/games')
+      .set('x-test-role', 'manager')
+      .send({ opponent: 'FC Storm', startsAt: '2026-11-22T16:00:00.000Z', home: true });
+    expect(res.status).toBe(201);
+  });
+
+  it('passes an owner’s price through', async () => {
+    games.create.mockResolvedValue(GAME);
+    const res = await request(app())
+      .post('/api/owners/direct-streams/page-1/games')
+      .send({ opponent: 'FC Storm', startsAt: '2026-11-22T16:00:00.000Z', home: true, paywallEnabled: true, priceInCents: 500 });
+    expect(res.status).toBe(201);
+    expect(games.create).toHaveBeenCalledWith('page-1', 'owner-1', expect.objectContaining({ paywallEnabled: true, priceInCents: 500 }));
+  });
+
+  it('rejects a paid game under $1', async () => {
+    const res = await request(app())
+      .post('/api/owners/direct-streams/page-1/games')
+      .send({ opponent: 'FC Storm', startsAt: '2026-11-22T16:00:00.000Z', home: true, paywallEnabled: true, priceInCents: 50 });
+    expect(res.status).toBe(400);
   });
 });

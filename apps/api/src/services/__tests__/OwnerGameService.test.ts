@@ -293,4 +293,77 @@ describe('OwnerGameService', () => {
       expect(events.updateEvent.mock.calls[0][1]).not.toHaveProperty('reminderSentAt');
     });
   });
+
+  describe('game prices', () => {
+    const ready = { marketplaceSellerKey: 'k', paymentsConnectedAt: new Date() };
+    const notReady = { marketplaceSellerKey: null, paymentsConnectedAt: null };
+    const start = new Date('2026-11-22T16:00:00.000Z');
+
+    function withOwner(owner: typeof ready | typeof notReady | null) {
+      return new OwnerGameService(streams, events, { paymentsOf: vi.fn().mockResolvedValue(owner) });
+    }
+
+    it('saves a price on a new game when payments are connected', async () => {
+      streams.getStream.mockResolvedValue(stream());
+      events.listEvents.mockResolvedValue([]);
+      events.createEvent.mockResolvedValue(game());
+      await withOwner(ready).create('page-1', 'owner-1', {
+        opponent: 'FC Storm', startsAt: start, home: true,
+        paywallEnabled: true, priceInCents: 500, paywallMessage: 'Thanks',
+      });
+      expect(events.createEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ paywallEnabled: true, priceInCents: 500, paywallMessage: 'Thanks' })
+      );
+    });
+
+    it('refuses a paid game while payments are not connected', async () => {
+      streams.getStream.mockResolvedValue(stream());
+      events.listEvents.mockResolvedValue([]);
+      await expect(
+        withOwner(notReady).create('page-1', 'owner-1', {
+          opponent: 'FC Storm', startsAt: start, home: true, paywallEnabled: true, priceInCents: 500,
+        })
+      ).rejects.toMatchObject({ code: 'PAYMENTS_NOT_CONNECTED' });
+      expect(events.createEvent).not.toHaveBeenCalled();
+    });
+
+    it('lets a free game be saved without payments', async () => {
+      streams.getStream.mockResolvedValue(stream());
+      events.listEvents.mockResolvedValue([]);
+      events.createEvent.mockResolvedValue(game());
+      await withOwner(notReady).create('page-1', 'owner-1', {
+        opponent: 'FC Storm', startsAt: start, home: true, paywallEnabled: false,
+      });
+      expect(events.createEvent).toHaveBeenCalled();
+    });
+
+    it('refuses to make an existing game paid while payments are not connected', async () => {
+      streams.getStream.mockResolvedValue(stream());
+      events.listEvents.mockResolvedValue([game()]);
+      await expect(
+        withOwner(notReady).update('page-1', 'game-1', 'owner-1', { paywallEnabled: true, priceInCents: 300 })
+      ).rejects.toMatchObject({ code: 'PAYMENTS_NOT_CONNECTED' });
+      expect(events.updateEvent).not.toHaveBeenCalled();
+    });
+
+    it('can always turn a paid game back to free', async () => {
+      streams.getStream.mockResolvedValue(stream());
+      events.listEvents.mockResolvedValue([game({ paywallEnabled: true, priceInCents: 500 })]);
+      events.updateEvent.mockResolvedValue(game());
+      await withOwner(notReady).update('page-1', 'game-1', 'owner-1', { paywallEnabled: false });
+      expect(events.updateEvent).toHaveBeenCalledWith(
+        'game-1', expect.objectContaining({ paywallEnabled: false })
+      );
+    });
+
+    it('an edit that does not mention money leaves the price alone', async () => {
+      streams.getStream.mockResolvedValue(stream());
+      events.listEvents.mockResolvedValue([game({ paywallEnabled: true, priceInCents: 500 })]);
+      events.updateEvent.mockResolvedValue(game());
+      await withOwner(notReady).update('page-1', 'game-1', 'owner-1', { opponent: 'Other' });
+      const sentData = events.updateEvent.mock.calls[0]![1] as Record<string, unknown>;
+      expect('paywallEnabled' in sentData).toBe(false);
+      expect('priceInCents' in sentData).toBe(false);
+    });
+  });
 });

@@ -32,6 +32,7 @@ import {
   assertPaymentsReadyForPaywallChange,
   getOwnerPaymentsReadiness,
 } from '../lib/payments-readiness';
+import { resolvePaywall } from '../lib/paywall-state';
 import { checkStreamAccess, streamAccessCredentials } from '../lib/stream-entitlement';
 import { claimWatchLinkSend, emailDirectWatchLink, findActiveDirectEntitlement } from '../lib/direct-watch-link';
 import { accessLinkRateLimit } from '../middleware/rateLimit';
@@ -170,8 +171,14 @@ router.get(
         let deliverStreamUrl: string | null = effectiveStreamUrl ?? null;
         let deliverMuxPlaybackId: string | null = muxPlaybackId ?? null;
         let streamLocked = false;
-        if (directStream.paywallEnabled) {
-          const access = await checkStreamAccess(directStream, streamAccessCredentials(req));
+        // A game decides for itself whether it is paid; it follows the team page where it says nothing.
+        const paywall = resolvePaywall({ stream: directStream, event: isEvent ? directStreamEvent : null });
+        if (paywall.active) {
+          const access = await checkStreamAccess(
+            directStream,
+            streamAccessCredentials(req),
+            isEvent ? directStreamEvent : null,
+          );
           if (!access.granted) {
             deliverStreamUrl = null;
             deliverMuxPlaybackId = null;
@@ -186,7 +193,7 @@ router.get(
             paymentsConnectedAt: true,
           },
         });
-        const paymentsReady = !directStream.paywallEnabled
+        const paymentsReady = !paywall.active
           || (ownerPaymentsFields ? getOwnerPaymentsReadiness(ownerPaymentsFields).ready : false);
 
         const responseData: any = {
@@ -198,10 +205,11 @@ router.get(
           streamLocked,
           chatEnabled: isEvent ? (directStreamEvent?.chatEnabled ?? directStream.chatEnabled) : directStream.chatEnabled,
           title: isEvent && directStreamEvent?.title ? directStreamEvent.title : directStream.title,
-          paywallEnabled: directStream.paywallEnabled,
-          priceInCents: directStream.priceInCents,
+          paywallEnabled: paywall.active,
+          priceInCents: paywall.priceInCents,
+          paywallScope: paywall.scope,
           paymentsReady,
-          paywallMessage: directStream.paywallMessage,
+          paywallMessage: paywall.message,
           allowSavePayment: directStream.allowSavePayment,
           scoreboardEnabled: isEvent ? (directStreamEvent?.scoreboardEnabled ?? directStream.scoreboardEnabled) : directStream.scoreboardEnabled,
           scoreboardHomeTeam: isEvent
@@ -877,12 +885,24 @@ router.post(
         // losing the tab) gets their watch link by email instead of a second charge.
         // Only the inbox owner receives the link, so typing someone else's email
         // unlocks nothing.
-        const { key: pageKey, parentSlug } = parseDirectKey(slug);
+        const { key: pageKey, parentSlug, eventSlug } = parseDirectKey(slug);
         const paidStream = await prisma.directStream.findUnique({
           where: { slug: parentSlug },
           select: { id: true, title: true },
         });
-        const existingAccess = paidStream ? await findActiveDirectEntitlement(paidStream.id, email) : null;
+        // A ticket is for one game, so look for one for the game being bought.
+        let gameId: string | null = null;
+        if (paidStream && eventSlug) {
+          const game = await prisma.directStreamEvent.findUnique({
+            where: { directStreamId_eventSlug: { directStreamId: paidStream.id, eventSlug } },
+            select: { id: true },
+          });
+          if (!game) {
+            throw new NotFoundError('Game not found');
+          }
+          gameId = game.id;
+        }
+        const existingAccess = paidStream ? await findActiveDirectEntitlement(paidStream.id, email, gameId) : null;
         if (paidStream && existingAccess) {
           if (claimWatchLinkSend(paidStream.id, email)) {
             await emailDirectWatchLink({
@@ -1165,6 +1185,8 @@ router.get(
             id: true,
             slug: true,
             paywallEnabled: true,
+            priceInCents: true,
+            paywallMessage: true,
             streamUrl: true,
             game: {
               select: {
@@ -1182,15 +1204,17 @@ router.get(
 
         // An event can carry its own stream URL; otherwise it plays the parent's.
         let eventStreamUrl: string | null = null;
+        let game: { id: string; paywallEnabled: boolean | null; priceInCents: number | null; paywallMessage: string | null } | null = null;
         if (eventSlug) {
           const event = await prisma.directStreamEvent.findUnique({
             where: { directStreamId_eventSlug: { directStreamId: stream.id, eventSlug } },
-            select: { streamUrl: true },
+            select: { id: true, streamUrl: true, paywallEnabled: true, priceInCents: true, paywallMessage: true },
           });
           if (!event) {
             throw new NotFoundError('Stream event not found');
           }
           eventStreamUrl = event.streamUrl ?? null;
+          game = event;
         }
 
         // Playable fields, only ever spread into hasAccess:true responses.
@@ -1210,11 +1234,11 @@ router.get(
           protectionLevel: vaProtectionLevel,
         };
 
-        if (!stream.paywallEnabled) {
+        if (!resolvePaywall({ stream, event: game }).active) {
           return res.json({ hasAccess: true, reason: 'no_paywall', ...grantedStreamFields });
         }
 
-        const access = await checkStreamAccess(stream, streamAccessCredentials(req));
+        const access = await checkStreamAccess(stream, streamAccessCredentials(req), game);
         logger.info({ slug: stream.slug, eventSlug, reason: access.reason }, 'Verified stream access');
 
         if (!access.granted) {
@@ -1245,13 +1269,20 @@ router.post(
           throw new BadRequestError('A valid email is required');
         }
         const email = parsed.data.email.toLowerCase().trim();
-        const { key, parentSlug } = parseDirectKey(req.params.slug);
+        const { key, parentSlug, eventSlug } = parseDirectKey(req.params.slug);
 
         const stream = await prisma.directStream.findUnique({
           where: { slug: parentSlug },
           select: { id: true, title: true },
         });
-        const entitlement = stream ? await findActiveDirectEntitlement(stream.id, email) : null;
+        const game =
+          stream && eventSlug
+            ? await prisma.directStreamEvent.findUnique({
+                where: { directStreamId_eventSlug: { directStreamId: stream.id, eventSlug } },
+                select: { id: true },
+              })
+            : null;
+        const entitlement = stream ? await findActiveDirectEntitlement(stream.id, email, game?.id ?? null) : null;
 
         if (stream && entitlement) {
           await emailDirectWatchLink({ pageKey: key, streamTitle: stream.title, email, tokenId: entitlement.tokenId });
