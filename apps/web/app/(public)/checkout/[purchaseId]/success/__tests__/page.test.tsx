@@ -72,4 +72,43 @@ describe('CheckoutSuccessPage', () => {
     await flush(10_000);
     expect(getStatus.mock.calls.length).toBe(callsAtTimeout);
   });
+
+  // A parent who backed out of Stripe can land here. They must not be told
+  // they paid, and must have a way back to paying.
+  it('never tells an unconfirmed parent they need not pay, and offers the way back', async () => {
+    getStatus.mockResolvedValue({ purchaseId: 'purchase-1', status: 'created' } as never);
+    render(<CheckoutSuccessPage />);
+    await flush(2 * 60 * 1000 + 2_000);
+
+    const card = screen.getByTestId('checkout-pending-timeout');
+    expect(card).not.toHaveTextContent("don't need to pay again");
+    expect(card).toHaveTextContent('you were not charged');
+    fireEvent.click(screen.getByTestId('btn-back-to-payment'));
+    expect(push).toHaveBeenCalledWith('/checkout/purchase-1/payment');
+  });
+
+  it('offers "Back to payment" after ten seconds without a confirmed payment', async () => {
+    getStatus.mockResolvedValue({ purchaseId: 'purchase-1', status: 'created' } as never);
+    render(<CheckoutSuccessPage />);
+    await flush();
+    expect(screen.queryByTestId('checkout-not-paid-hint')).not.toBeInTheDocument();
+
+    await flush(10_000);
+
+    expect(screen.getByTestId('checkout-not-paid-hint')).toHaveTextContent("haven't been charged");
+    fireEvent.click(screen.getByTestId('btn-back-to-payment'));
+    expect(push).toHaveBeenCalledWith('/checkout/purchase-1/payment');
+  });
+
+  it('does not offer the way back once the payment is confirmed', async () => {
+    getStatus.mockResolvedValue({
+      purchaseId: 'purchase-1',
+      status: 'paid',
+      entitlementToken: 'tok-1',
+      watchUrl: 'https://fieldview.live/direct/tchs?access=tok-1',
+    } as never);
+    render(<CheckoutSuccessPage />);
+    await flush(15_000);
+    expect(screen.queryByTestId('btn-back-to-payment')).not.toBeInTheDocument();
+  });
 });
