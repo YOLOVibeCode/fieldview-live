@@ -25,6 +25,13 @@ vi.mock('../../lib/prisma', () => ({
   },
 }));
 
+const createDirectStreamCheckout = vi.fn<unknown[], Promise<{ purchaseId: string; checkoutUrl: string }>>();
+vi.mock('../../services/PaymentService', () => ({
+  PaymentService: vi.fn().mockImplementation(() => ({
+    createDirectStreamCheckout: (...args: unknown[]) => createDirectStreamCheckout(...args),
+  })),
+}));
+
 const MUX_URL = 'https://stream.mux.com/abc123playbackid.m3u8';
 const EVENT_URL = 'https://cdn.example.com/event-1.m3u8';
 
@@ -314,5 +321,62 @@ describe('POST /api/direct/:slug/access-link — email a buyer their watch link'
   it('rejects an invalid email', async () => {
     const res = await request(app()).post('/api/direct/paid-stream/access-link').send({ email: 'nope' });
     expect(res.status).toBe(400);
+  });
+});
+
+describe('POST /api/direct/:slug/checkout — never charge a parent who already paid', () => {
+  const buyer = { email: 'Buyer@Example.com', firstName: 'Pat', lastName: 'Parent' };
+
+  // Paid on a laptop, now on a phone: no token on this device. A second
+  // purchase here would be a second charge for the same game.
+  it('emails the watch link instead of starting a second checkout', async () => {
+    dsFindUnique.mockResolvedValue(paywalledStream());
+    viewerFindMany.mockResolvedValue([{ id: 'viewer-1' }]);
+    entFindFirst.mockResolvedValue({ tokenId: 'tok-1' });
+
+    const res = await request(app()).post('/api/direct/paid-stream/checkout').send(buyer);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ alreadyPaid: true });
+    expect(createDirectStreamCheckout).not.toHaveBeenCalled();
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    const [mail] = sendEmail.mock.calls[0] as [{ to: string; text: string }];
+    expect(mail.to).toBe('Buyer@Example.com');
+    expect(mail.text).toContain('/direct/paid-stream?access=tok-1');
+    // The link goes only to the inbox; the response must not carry it.
+    expect(JSON.stringify(res.body)).not.toContain('tok-1');
+  });
+
+  it('starts checkout when the email has no current access', async () => {
+    dsFindUnique.mockResolvedValue(paywalledStream());
+    viewerFindMany.mockResolvedValue([{ id: 'viewer-1' }]);
+    entFindFirst.mockResolvedValue(null);
+    createDirectStreamCheckout.mockResolvedValue({ purchaseId: 'purchase-1', checkoutUrl: 'https://x/checkout' });
+
+    const res = await request(app()).post('/api/direct/paid-stream/checkout').send(buyer);
+
+    expect(res.status).toBe(200);
+    expect((res.body as { purchaseId?: string }).purchaseId).toBe('purchase-1');
+    expect(createDirectStreamCheckout).toHaveBeenCalledTimes(1);
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('looks only for access that is active and not expired', async () => {
+    dsFindUnique.mockResolvedValue(paywalledStream());
+    viewerFindMany.mockResolvedValue([{ id: 'viewer-1' }]);
+    entFindFirst.mockResolvedValue(null);
+    createDirectStreamCheckout.mockResolvedValue({ purchaseId: 'purchase-2', checkoutUrl: 'https://x/checkout' });
+
+    await request(app()).post('/api/direct/paid-stream/checkout').send(buyer);
+
+    expect(entFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: 'active',
+          validTo: { gte: expect.any(Date) },
+          purchase: { viewerId: { in: ['viewer-1'] }, directStreamId: 'ds-paid' },
+        }),
+      }),
+    );
   });
 });
