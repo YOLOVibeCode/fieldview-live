@@ -264,6 +264,28 @@ export interface OwnerGameSummary {
   status: string;
   scoreboardHomeTeam: string | null;
   scoreboardAwayTeam: string | null;
+  scheduledEndAt?: string | null;
+  streamUrl?: string | null;
+  scoreboardHomeColor?: string | null;
+  scoreboardHomeAccentColor?: string | null;
+  scoreboardAwayColor?: string | null;
+  scoreboardAwayAccentColor?: string | null;
+}
+
+/** What the coach form can send for a game; on an edit, only what changed. */
+export interface OwnerGameInput {
+  opponent?: string;
+  startsAt?: string;
+  /** null clears the end time. */
+  endsAt?: string | null;
+  home?: boolean;
+  timeZone?: string;
+  /** null clears the stream link. */
+  streamUrl?: string | null;
+  homeColor?: string | null;
+  homeAccent?: string | null;
+  awayColor?: string | null;
+  awayAccent?: string | null;
 }
 
 export interface OwnerDirectStreamSummary {
@@ -1064,7 +1086,7 @@ export const apiClient = {
   async createOwnerTeamGame(
     ownerToken: string,
     teamPageId: string,
-    body: { opponent: string; startsAt: string; home: boolean; timeZone?: string }
+    body: OwnerGameInput & { opponent: string; startsAt: string; home: boolean }
   ): Promise<{ game: OwnerGameSummary }> {
     return apiRequest<{ game: OwnerGameSummary }>(
       `/api/owners/direct-streams/${encodeURIComponent(teamPageId)}/games`,
@@ -1073,6 +1095,34 @@ export const apiClient = {
         headers: { ...withBearerToken(ownerToken) },
         body: JSON.stringify(body),
       }
+    );
+  },
+
+  async updateOwnerTeamGame(
+    ownerToken: string,
+    teamPageId: string,
+    gameId: string,
+    body: OwnerGameInput
+  ): Promise<{ game: OwnerGameSummary }> {
+    return apiRequest<{ game: OwnerGameSummary }>(
+      `/api/owners/direct-streams/${encodeURIComponent(teamPageId)}/games/${encodeURIComponent(gameId)}`,
+      {
+        method: 'PATCH',
+        headers: { ...withBearerToken(ownerToken) },
+        body: JSON.stringify(body),
+      }
+    );
+  },
+
+  /** Takes a game off the schedule (it is archived, not deleted). */
+  async cancelOwnerTeamGame(
+    ownerToken: string,
+    teamPageId: string,
+    gameId: string
+  ): Promise<{ game: OwnerGameSummary }> {
+    return apiRequest<{ game: OwnerGameSummary }>(
+      `/api/owners/direct-streams/${encodeURIComponent(teamPageId)}/games/${encodeURIComponent(gameId)}/archive`,
+      { method: 'POST', headers: { ...withBearerToken(ownerToken) } }
     );
   },
 

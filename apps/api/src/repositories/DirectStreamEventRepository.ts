@@ -169,6 +169,7 @@ export class DirectStreamEventRepository implements IDirectStreamEventReader, ID
         streamUrl: input.streamUrl,
         streamUrlPinnedAt: input.streamUrlPinnedAt,
         scheduledStartAt: input.scheduledStartAt,
+        scheduledEndAt: input.scheduledEndAt,
         chatEnabled: input.chatEnabled,
         scoreboardEnabled: input.scoreboardEnabled,
         paywallEnabled: input.paywallEnabled,
@@ -181,6 +182,8 @@ export class DirectStreamEventRepository implements IDirectStreamEventReader, ID
         scoreboardAwayTeam: input.scoreboardAwayTeam,
         scoreboardHomeColor: input.scoreboardHomeColor,
         scoreboardAwayColor: input.scoreboardAwayColor,
+        scoreboardHomeAccentColor: input.scoreboardHomeAccentColor,
+        scoreboardAwayAccentColor: input.scoreboardAwayAccentColor,
       },
     });
   }

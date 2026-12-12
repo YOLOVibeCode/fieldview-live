@@ -25,6 +25,7 @@ const DIRECT_API_LEAVES = new Set([
   'bootstrap',
   'checkout',
   'events',
+  'games',
   'heartbeat',
   'payment-methods',
   'save-payment-method',

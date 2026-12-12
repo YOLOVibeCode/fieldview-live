@@ -24,6 +24,7 @@ export const CreateDirectStreamEventSchema = z.object({
     .max(200, 'Title must be less than 200 characters'),
   streamUrl: z.string().url().nullable().optional(),
   scheduledStartAt: z.coerce.date().nullable().optional(),
+  scheduledEndAt: z.coerce.date().nullable().optional(),
   
   // Feature flag overrides (null = inherit from parent)
   chatEnabled: z.boolean().nullable().optional(),
@@ -40,6 +41,8 @@ export const CreateDirectStreamEventSchema = z.object({
   scoreboardAwayTeam: z.string().max(100).nullable().optional(),
   scoreboardHomeColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
   scoreboardAwayColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
+  scoreboardHomeAccentColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
+  scoreboardAwayAccentColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
 });
 
 /**
@@ -56,6 +59,7 @@ export const UpdateDirectStreamEventSchema = z.object({
   title: z.string().min(3).max(200).optional(),
   streamUrl: z.string().url().nullable().optional(),
   scheduledStartAt: z.coerce.date().nullable().optional(),
+  scheduledEndAt: z.coerce.date().nullable().optional(),
   status: z.enum(['active', 'archived', 'deleted']).optional(),
   
   // Feature flag overrides
@@ -73,6 +77,8 @@ export const UpdateDirectStreamEventSchema = z.object({
   scoreboardAwayTeam: z.string().max(100).nullable().optional(),
   scoreboardHomeColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
   scoreboardAwayColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
+  scoreboardHomeAccentColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
+  scoreboardAwayAccentColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
 });
 
 /**
@@ -98,19 +104,43 @@ export const GetEventBootstrapSchema = z.object({
 /**
  * Coach form: opponent, kickoff, home/away. The server builds slug, title, board names.
  */
-export const CreateOwnerGameSchema = z.object({
-  opponent: z.string().min(1, 'Opponent is required').max(100),
-  startsAt: z.coerce.date(),
-  home: z.boolean(),
-  timeZone: z.string().min(1).max(64).optional(),
-});
+const hexColor = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Use a color like #003366');
 
-export const UpdateOwnerGameSchema = z.object({
-  opponent: z.string().min(1).max(100).optional(),
-  startsAt: z.coerce.date().optional(),
-  home: z.boolean().optional(),
-  title: z.string().min(3).max(200).optional(),
-});
+/** The same-for-every-game bits of the coach form: stream link, end time, and both sides' colors. */
+const ownerGameExtras = {
+  endsAt: z.coerce.date().nullable().optional(),
+  streamUrl: z.string().url('Use a full link, like https://…').nullable().optional(),
+  homeColor: hexColor.nullable().optional(),
+  homeAccent: hexColor.nullable().optional(),
+  awayColor: hexColor.nullable().optional(),
+  awayAccent: hexColor.nullable().optional(),
+};
+
+export const CreateOwnerGameSchema = z
+  .object({
+    opponent: z.string().min(1, 'Opponent is required').max(100),
+    startsAt: z.coerce.date(),
+    home: z.boolean(),
+    timeZone: z.string().min(1).max(64).optional(),
+    ...ownerGameExtras,
+  })
+  .refine((g) => !g.endsAt || g.endsAt > g.startsAt, {
+    message: 'The end must be after the start',
+    path: ['endsAt'],
+  });
+
+export const UpdateOwnerGameSchema = z
+  .object({
+    opponent: z.string().min(1).max(100).optional(),
+    startsAt: z.coerce.date().optional(),
+    home: z.boolean().optional(),
+    title: z.string().min(3).max(200).optional(),
+    ...ownerGameExtras,
+  })
+  .refine((g) => !g.endsAt || !g.startsAt || g.endsAt > g.startsAt, {
+    message: 'The end must be after the start',
+    path: ['endsAt'],
+  });
 
 export type CreateDirectStreamEventInput = z.infer<typeof CreateDirectStreamEventSchema>;
 export type UpdateDirectStreamEventInput = z.infer<typeof UpdateDirectStreamEventSchema>;
