@@ -11,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ErrorBanner } from '@/components/v2/ErrorBanner';
-import { apiClient, type OwnerPaymentsStatus } from '@/lib/api-client';
+import { apiClient, type OwnerLevel, type OwnerPaymentsStatus } from '@/lib/api-client';
 import { isPaymentsReady, isPaywallToggleDisabled } from '@/lib/owner-payments-readiness';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4301';
@@ -106,6 +106,10 @@ export default function OwnerDirectStreamsPage() {
   const [saving, setSaving] = useState(false);
   const [paymentsStatus, setPaymentsStatus] = useState<OwnerPaymentsStatus | null>(null);
   const [paymentsNotConnectedError, setPaymentsNotConnectedError] = useState<string | null>(null);
+  // A Manager runs games and links; only an Owner sets prices and paywalls. The server
+  // enforces it either way; this keeps the controls out of a Manager's way.
+  const [ownerLevel, setOwnerLevel] = useState<OwnerLevel | null>(null);
+  const isManager = ownerLevel === 'manager';
 
   // Create drawer
   const [showCreate, setShowCreate] = useState(false);
@@ -159,12 +163,23 @@ export default function OwnerDirectStreamsPage() {
     }
   }, []);
 
+  const fetchOwnerLevel = useCallback(async () => {
+    const token = localStorage.getItem('owner_token');
+    if (!token) return;
+    try {
+      setOwnerLevel((await apiClient.ownerTeam(token)).you.level);
+    } catch {
+      setOwnerLevel(null);
+    }
+  }, []);
+
   useEffect(() => {
     if (authenticated) {
       void fetchStreams();
       void fetchPaymentsStatus();
+      void fetchOwnerLevel();
     }
-  }, [authenticated, fetchStreams, fetchPaymentsStatus]);
+  }, [authenticated, fetchStreams, fetchPaymentsStatus, fetchOwnerLevel]);
 
   const paymentsReady = paymentsStatus ? isPaymentsReady(paymentsStatus) : false;
 
@@ -197,8 +212,8 @@ export default function OwnerDirectStreamsPage() {
           scheduledStartAt: editScheduledAt ? new Date(editScheduledAt).toISOString() : null,
           chatEnabled: editChat,
           scoreboardEnabled: editScoreboard,
-          paywallEnabled: editPaywall,
-          priceInCents: editPrice,
+          // A Manager's request must not carry money fields: the server refuses them.
+          ...(isManager ? {} : { paywallEnabled: editPaywall, priceInCents: editPrice }),
           listed: editListed,
         },
       });
@@ -483,33 +498,42 @@ export default function OwnerDirectStreamsPage() {
                                   <Label>Scheduled Start</Label>
                                   <Input type="datetime-local" value={editScheduledAt} onChange={(e) => setEditScheduledAt(e.target.value)} />
                                 </div>
-                                <div className="space-y-1">
-                                  <Label htmlFor={`price-${s.id}`}>Price (cents)</Label>
-                                  <Input
-                                    id={`price-${s.id}`}
-                                    type="number"
-                                    min={0}
-                                    value={editPrice}
-                                    onChange={(e) => setEditPrice(Number(e.target.value))}
-                                    disabled={!paymentsReady}
-                                    data-testid="input-price-cents"
-                                  />
-                                </div>
+                                {!isManager && (
+                                  <div className="space-y-1">
+                                    <Label htmlFor={`price-${s.id}`}>Price (cents)</Label>
+                                    <Input
+                                      id={`price-${s.id}`}
+                                      type="number"
+                                      min={0}
+                                      value={editPrice}
+                                      onChange={(e) => setEditPrice(Number(e.target.value))}
+                                      disabled={!paymentsReady}
+                                      data-testid="input-price-cents"
+                                    />
+                                  </div>
+                                )}
                                 <div className="space-y-3 pt-2">
                                   <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editChat} onChange={(e) => setEditChat(e.target.checked)} /> Chat</label>
                                   <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editScoreboard} onChange={(e) => setEditScoreboard(e.target.checked)} /> Scoreboard</label>
-                                  <label className="flex items-center gap-2 text-sm">
-                                    <input
-                                      type="checkbox"
-                                      checked={editPaywall}
-                                      onChange={(e) => setEditPaywall(e.target.checked)}
-                                      disabled={isPaywallToggleDisabled(paymentsReady, editPaywall)}
-                                      data-testid="checkbox-paywall"
-                                    />
-                                    Paywall
-                                  </label>
+                                  {!isManager && (
+                                    <label className="flex items-center gap-2 text-sm">
+                                      <input
+                                        type="checkbox"
+                                        checked={editPaywall}
+                                        onChange={(e) => setEditPaywall(e.target.checked)}
+                                        disabled={isPaywallToggleDisabled(paymentsReady, editPaywall)}
+                                        data-testid="checkbox-paywall"
+                                      />
+                                      Paywall
+                                    </label>
+                                  )}
                                   <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editListed} onChange={(e) => setEditListed(e.target.checked)} /> Listed</label>
-                                  {!paymentsReady && (
+                                  {isManager && (
+                                    <p className="text-xs text-muted-foreground" data-testid="notice-owner-only-price">
+                                      Only an owner can change the price or paywall.
+                                    </p>
+                                  )}
+                                  {!isManager && !paymentsReady && (
                                     <p className="text-xs text-muted-foreground">
                                       Connect payments first{' '}
                                       <a href="/owners/payments" className="text-primary underline" data-testid="hint-connect-payments">

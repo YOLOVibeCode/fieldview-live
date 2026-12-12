@@ -22,10 +22,19 @@ vi.mock('@/lib/api-client', () => ({
     ownerPaymentsStatus: vi.fn(),
     ownerTeamGames: vi.fn(),
     createOwnerTeamGame: vi.fn(),
+    ownerTeam: vi.fn(),
   },
 }));
 
 const getPaymentsStatus = vi.mocked(apiClient.ownerPaymentsStatus);
+const getTeam = vi.mocked(apiClient.ownerTeam);
+
+function signedInAs(level: 'owner' | 'manager') {
+  getTeam.mockResolvedValue({
+    you: { id: 'u1', email: 'me@example.com', role: level === 'owner' ? 'owner_admin' : 'owner_manager', level },
+    members: [],
+  });
+}
 const mockFetch = vi.fn();
 const writeText = vi.fn<[string], Promise<void>>();
 
@@ -81,6 +90,7 @@ describe('OwnerDirectStreamsPage links', () => {
     global.fetch = mockFetch as unknown as typeof fetch;
     getPaymentsStatus.mockRejectedValue(new Error('no payments state in this test'));
     vi.mocked(apiClient.ownerTeamGames).mockResolvedValue({ games: [] });
+    signedInAs('owner');
     writeText.mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     document.addEventListener('click', blockNavigation, { capture: true });
@@ -156,5 +166,93 @@ describe('OwnerDirectStreamsPage links', () => {
     });
 
     expect(screen.getByTestId('input-team-slug')).toHaveValue('sting-wtx-quinn-2009');
+  });
+});
+
+describe('OwnerDirectStreamsPage roles', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    store.clear();
+    localStorage.setItem('owner_token', 'owner-jwt');
+    localStorage.setItem('owner_token_expires', new Date(Date.now() + 3_600_000).toISOString());
+    global.fetch = mockFetch as unknown as typeof fetch;
+    getPaymentsStatus.mockRejectedValue(new Error('no payments state in this test'));
+    vi.mocked(apiClient.ownerTeamGames).mockResolvedValue({ games: [] });
+  });
+
+  /** The body of the PATCH the page sent, or undefined if it sent none. */
+  function savedBody(): Record<string, unknown> | undefined {
+    const call = mockFetch.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH');
+    return call ? JSON.parse((call[1] as RequestInit).body as string) : undefined;
+  }
+
+  it('shows an owner the price and paywall controls', async () => {
+    signedInAs('owner');
+    listAnswer([gamePage('tigers-vs-hawks', 'Tigers vs Hawks')]);
+    await renderPage();
+
+    fireEvent.click(screen.getByText('Tigers vs Hawks'));
+
+    expect(screen.getByTestId('input-price-cents')).toBeInTheDocument();
+    expect(screen.getByTestId('checkbox-paywall')).toBeInTheDocument();
+    expect(screen.queryByTestId('notice-owner-only-price')).not.toBeInTheDocument();
+  });
+
+  it('hides the price and paywall from a manager, and says why', async () => {
+    signedInAs('manager');
+    listAnswer([gamePage('tigers-vs-hawks', 'Tigers vs Hawks')]);
+    await renderPage();
+
+    fireEvent.click(screen.getByText('Tigers vs Hawks'));
+
+    expect(screen.queryByTestId('input-price-cents')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('checkbox-paywall')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('hint-connect-payments')).not.toBeInTheDocument();
+    expect(screen.getByTestId('notice-owner-only-price')).toHaveTextContent(
+      'Only an owner can change the price or paywall.'
+    );
+  });
+
+  it("sends a manager's save without the price or paywall", async () => {
+    signedInAs('manager');
+    listAnswer([gamePage('tigers-vs-hawks', 'Tigers vs Hawks')]);
+    await renderPage();
+
+    fireEvent.click(screen.getByText('Tigers vs Hawks'));
+    await act(async () => {
+      fireEvent.click(screen.getByText('Save Changes'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const body = savedBody();
+    expect(body).toBeDefined();
+    expect(body).not.toHaveProperty('paywallEnabled');
+    expect(body).not.toHaveProperty('priceInCents');
+    expect(body).toHaveProperty('title', 'Tigers vs Hawks');
+  });
+
+  it("sends an owner's save with the price and paywall", async () => {
+    signedInAs('owner');
+    listAnswer([gamePage('tigers-vs-hawks', 'Tigers vs Hawks')]);
+    await renderPage();
+
+    fireEvent.click(screen.getByText('Tigers vs Hawks'));
+    await act(async () => {
+      fireEvent.click(screen.getByText('Save Changes'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(savedBody()).toMatchObject({ paywallEnabled: false, priceInCents: 0 });
+  });
+
+  it('still shows an owner the controls when the team lookup fails', async () => {
+    getTeam.mockRejectedValue(new Error('offline'));
+    listAnswer([gamePage('tigers-vs-hawks', 'Tigers vs Hawks')]);
+    await renderPage();
+
+    fireEvent.click(screen.getByText('Tigers vs Hawks'));
+
+    // The server is the gate; a failed lookup must not lock the page.
+    expect(screen.getByTestId('input-price-cents')).toBeInTheDocument();
   });
 });

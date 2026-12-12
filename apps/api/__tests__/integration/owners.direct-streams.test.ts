@@ -16,6 +16,18 @@ vi.mock('@/lib/prisma', () => ({
   prisma: {},
 }));
 
+// The owner middleware checks the login is still active. These tests stand in for a signed-in
+// owner whose token the mocked verifyToken returns, so the login is that token's account.
+vi.mock('@/lib/owner-login', () => ({
+  findOwnerLogin: async () => {
+    const { verifyToken } = await import('@/lib/jwt');
+    const payload = vi.mocked(verifyToken).mock.results.at(-1)?.value as { ownerAccountId: string } | null | undefined;
+    return payload
+      ? { id: 'owner-user-1', ownerAccountId: payload.ownerAccountId, role: 'owner_admin', status: 'active' }
+      : null;
+  },
+}));
+
 // Mock JWT verification
 vi.mock('@/lib/jwt', () => ({
   verifyToken: vi.fn(),

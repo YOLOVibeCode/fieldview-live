@@ -9,7 +9,7 @@ import express, { type Router } from 'express';
 
 import { mapPaidPurchasesToEarnings, sumOwnerEarnings } from '../lib/owner-earnings';
 import { prisma } from '../lib/prisma';
-import { requireOwnerAuth, type AuthRequest } from '../middleware/auth';
+import { requireOwnerAuth, requireOwnerLevel, type AuthRequest } from '../middleware/auth';
 import { LedgerRepository } from '../repositories/implementations/LedgerRepository';
 import { OwnerAccountRepository } from '../repositories/implementations/OwnerAccountRepository';
 
@@ -39,7 +39,7 @@ function getOwnerAccountRepo(): OwnerAccountRepository {
  * Get ledger entries for the authenticated owner.
  * Full transparency: shows all charges, fees, refunds.
  */
-router.get('/me/ledger', requireOwnerAuth, (req: AuthRequest, res, next) => {
+router.get('/me/ledger', requireOwnerAuth, requireOwnerLevel, (req: AuthRequest, res, next) => {
   void (async () => {
     try {
       if (!req.ownerAccountId) {
@@ -95,7 +95,7 @@ router.get('/me/ledger', requireOwnerAuth, (req: AuthRequest, res, next) => {
  * Get current balance for the authenticated owner.
  * Sum of all ledger entries (positive = credits, negative = debits).
  */
-router.get('/me/balance', requireOwnerAuth, (req: AuthRequest, res, next) => {
+router.get('/me/balance', requireOwnerAuth, requireOwnerLevel, (req: AuthRequest, res, next) => {
   void (async () => {
     try {
       if (!req.ownerAccountId) {
@@ -132,7 +132,7 @@ router.get('/me/balance', requireOwnerAuth, (req: AuthRequest, res, next) => {
  * Get financial transparency breakdown for the authenticated owner.
  * Shows gross revenue, platform fees, processor fees, net earnings.
  */
-router.get('/me/transparency', requireOwnerAuth, (req: AuthRequest, res, next) => {
+router.get('/me/transparency', requireOwnerAuth, requireOwnerLevel, (req: AuthRequest, res, next) => {
   void (async () => {
     try {
       if (!req.ownerAccountId) {

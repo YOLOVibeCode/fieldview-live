@@ -198,6 +198,32 @@ export interface AdminOwnerFee {
   effectiveBps: number;
 }
 
+export type OwnerLevel = 'owner' | 'manager';
+
+export interface OwnerTeamMember {
+  id: string;
+  email: string;
+  role: string;
+  level: OwnerLevel;
+  /** invited = has not set a password yet. */
+  status: 'active' | 'invited';
+  createdAt: string;
+  lastLoginAt: string | null;
+  /** True for the login asking. */
+  isYou: boolean;
+}
+
+export interface OwnerTeamResponse {
+  you: { id: string; email: string; role: string; level: OwnerLevel };
+  members: OwnerTeamMember[];
+}
+
+export interface OwnerTeamInviteResult {
+  member: OwnerTeamMember;
+  /** False when the login was created but the email could not be sent. */
+  emailSent: boolean;
+}
+
 export interface OwnerPaymentsStatus {
   /** FieldView's fee on this coach's sales, in basis points (500 = 5%). */
   platformFeeBps?: number;
@@ -970,6 +996,50 @@ export const apiClient = {
    */
   async ownerPaymentsStatus(ownerToken: string): Promise<OwnerPaymentsStatus> {
     return apiRequest<OwnerPaymentsStatus>(`/api/owners/me/payments/status`, {
+      headers: { ...withBearerToken(ownerToken) },
+    });
+  },
+
+  /** Who is on the account, and who is asking. Any signed-in login can read it. */
+  async ownerTeam(ownerToken: string): Promise<OwnerTeamResponse> {
+    return apiRequest<OwnerTeamResponse>(`/api/owners/me/team`, {
+      headers: { ...withBearerToken(ownerToken) },
+    });
+  },
+
+  async ownerTeamInvite(
+    ownerToken: string,
+    body: { email: string; level: OwnerLevel }
+  ): Promise<OwnerTeamInviteResult> {
+    return apiRequest<OwnerTeamInviteResult>(`/api/owners/me/team/invite`, {
+      method: 'POST',
+      headers: { ...withBearerToken(ownerToken) },
+      body: JSON.stringify(body),
+    });
+  },
+
+  async ownerTeamResend(ownerToken: string, userId: string): Promise<{ emailSent: boolean }> {
+    return apiRequest<{ emailSent: boolean }>(`/api/owners/me/team/${encodeURIComponent(userId)}/resend`, {
+      method: 'POST',
+      headers: { ...withBearerToken(ownerToken) },
+    });
+  },
+
+  async ownerTeamChangeLevel(
+    ownerToken: string,
+    userId: string,
+    level: OwnerLevel
+  ): Promise<{ member: OwnerTeamMember }> {
+    return apiRequest<{ member: OwnerTeamMember }>(`/api/owners/me/team/${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      headers: { ...withBearerToken(ownerToken) },
+      body: JSON.stringify({ level }),
+    });
+  },
+
+  async ownerTeamRemove(ownerToken: string, userId: string): Promise<{ removed: boolean }> {
+    return apiRequest<{ removed: boolean }>(`/api/owners/me/team/${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
       headers: { ...withBearerToken(ownerToken) },
     });
   },

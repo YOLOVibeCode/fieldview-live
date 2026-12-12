@@ -10,11 +10,12 @@
  */
 
 import express, { type Request, type Response, type NextFunction } from 'express';
+import { z } from 'zod';
 import {
   CreateDirectStreamSchema,
   UpdateDirectStreamSchema,
 } from '@fieldview/data-model';
-import { NotFoundError, BadRequestError, ConflictError, AppError } from '../lib/errors';
+import { NotFoundError, BadRequestError, ConflictError } from '../lib/errors';
 import { prisma } from '../lib/prisma';
 import { hashPassword } from '../lib/encryption';
 import { generateAdminJwt } from '../lib/admin-jwt';
@@ -29,6 +30,38 @@ import { getEmailProvider } from '../lib/email';
 import { requireAdminAuth } from '../middleware/adminAuth';
 import { requireSuperAdmin } from '../middleware/adminAuth';
 import { assertPaymentsReadyForPaywall } from '../lib/payments-readiness';
+import { isOwnerLevel, levelOfRole } from '../lib/owner-roles';
+
+/** A team page belongs to an account the super admin picks; there is no default account. */
+const OwnerAccountIdSchema = z.string().uuid('Choose an owner account');
+const CreateAdminDirectStreamSchema = CreateDirectStreamSchema.extend({ ownerAccountId: OwnerAccountIdSchema });
+const UpdateAdminDirectStreamSchema = UpdateDirectStreamSchema.extend({ ownerAccountId: OwnerAccountIdSchema.optional() });
+
+/**
+ * The account a team page may belong to: it exists and has at least one active Owner, so the page
+ * always has someone who can answer for it and be paid.
+ */
+async function requireAccountWithOwner(id: string) {
+  const account = await prisma.ownerAccount.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      name: true,
+      contactEmail: true,
+      marketplaceSellerKey: true,
+      paymentsConnectedAt: true,
+      users: { where: { status: 'active' }, select: { role: true } },
+    },
+  });
+  if (!account) {
+    throw new NotFoundError('Owner account not found');
+  }
+  if (!account.users.some((u) => isOwnerLevel(u.role))) {
+    throw new BadRequestError('That account has no active owner. Invite an owner to it first.');
+  }
+  return account;
+}
+
 const router = express.Router();
 
 // Require admin login (Bearer token from POST /api/admin/login) and super_admin role
@@ -129,13 +162,56 @@ router.get('/', (req: Request, res: Response, next: NextFunction) => {
 });
 
 /**
+ * GET /api/admin/direct-streams/owner-accounts
+ * The accounts a team page can belong to, with the people who can run each one.
+ */
+router.get('/owner-accounts', (_req: Request, res: Response, next: NextFunction) => {
+  void (async () => {
+    try {
+      const accounts = await prisma.ownerAccount.findMany({
+        orderBy: { name: 'asc' },
+        select: {
+          id: true,
+          name: true,
+          contactEmail: true,
+          users: {
+            where: { status: 'active' },
+            orderBy: { createdAt: 'asc' },
+            select: { email: true, role: true },
+          },
+        },
+      });
+
+      res.json({
+        accounts: accounts.map((a) => {
+          const members = a.users.flatMap((u) => {
+            const level = levelOfRole(u.role);
+            return level ? [{ email: u.email, level }] : [];
+          });
+          return {
+            id: a.id,
+            name: a.name,
+            contactEmail: a.contactEmail,
+            ownerCount: members.filter((m) => m.level === 'owner').length,
+            members,
+          };
+        }),
+      });
+    } catch (error) {
+      logger.error({ error }, 'Failed to list owner accounts');
+      next(error);
+    }
+  })();
+});
+
+/**
  * POST /api/admin/direct-streams
  * Create a new DirectStream
  */
 router.post('/', (req: Request, res: Response, next: NextFunction) => {
   void (async () => {
     try {
-      const validation = CreateDirectStreamSchema.safeParse(req.body);
+      const validation = CreateAdminDirectStreamSchema.safeParse(req.body);
 
       if (!validation.success) {
         throw new BadRequestError('Validation failed', validation.error.errors.map((e) => `${e.path.join('.')}: ${e.message}`));
@@ -155,17 +231,10 @@ router.post('/', (req: Request, res: Response, next: NextFunction) => {
       // Hash admin password
       const adminPasswordHash = await hashPassword(data.adminPassword);
 
-      // Get default owner account (for POC)
-      const defaultOwner = await prisma.ownerAccount.findFirst({
-        orderBy: { createdAt: 'asc' },
-      });
-
-      if (!defaultOwner) {
-        throw new AppError('INTERNAL_ERROR', 'No owner account found. Please create one first.', 500);
-      }
+      const owner = await requireAccountWithOwner(data.ownerAccountId);
 
       assertPaymentsReadyForPaywall(
-        defaultOwner,
+        owner,
         data.paywallEnabled ?? false,
         data.priceInCents ?? 0,
         { bypass: data.bypassPaymentsReadiness === true },
@@ -181,7 +250,7 @@ router.post('/', (req: Request, res: Response, next: NextFunction) => {
       if (!game) {
         game = await prisma.game.create({
           data: {
-            ownerAccountId: defaultOwner.id,
+            ownerAccountId: owner.id,
             title: gameTitle,
             homeTeam: data.title || data.slug,
             awayTeam: 'TBD',
@@ -216,7 +285,7 @@ router.post('/', (req: Request, res: Response, next: NextFunction) => {
           sendReminders: data.sendReminders,
           reminderMinutes: data.reminderMinutes,
           sport: data.sport ?? 'soccer',
-          ownerAccountId: defaultOwner.id,
+          ownerAccountId: owner.id,
           gameId: game.id,
         },
         include: {
@@ -261,7 +330,7 @@ router.patch('/:id', (req: Request, res: Response, next: NextFunction) => {
   void (async () => {
     try {
       const { id } = req.params;
-      const validation = UpdateDirectStreamSchema.safeParse(req.body);
+      const validation = UpdateAdminDirectStreamSchema.safeParse(req.body);
 
       if (!validation.success) {
         throw new BadRequestError('Validation failed', validation.error.errors.map((e) => `${e.path.join('.')}: ${e.message}`));
@@ -275,19 +344,25 @@ router.patch('/:id', (req: Request, res: Response, next: NextFunction) => {
           paywallEnabled: true,
           priceInCents: true,
           ownerAccountId: true,
+          gameId: true,
         },
       });
       if (!existingStream) {
         throw new NotFoundError('DirectStream not found');
       }
 
-      const owner = await prisma.ownerAccount.findUnique({
-        where: { id: existingStream.ownerAccountId },
-        select: {
-          marketplaceSellerKey: true,
-          paymentsConnectedAt: true,
-        },
-      });
+      // Moving to another account: it must exist and have an Owner, and (for a paid page) be
+      // able to take payments. Staying put needs no new checks beyond the paywall one below.
+      const moving = data.ownerAccountId !== undefined && data.ownerAccountId !== existingStream.ownerAccountId;
+      const owner = moving
+        ? await requireAccountWithOwner(data.ownerAccountId as string)
+        : await prisma.ownerAccount.findUnique({
+            where: { id: existingStream.ownerAccountId },
+            select: {
+              marketplaceSellerKey: true,
+              paymentsConnectedAt: true,
+            },
+          });
       if (owner) {
         assertPaymentsReadyForPaywall(
           owner,
@@ -315,15 +390,26 @@ router.patch('/:id', (req: Request, res: Response, next: NextFunction) => {
       if (data.listed !== undefined) updateData.listed = data.listed;
       if (data.sendReminders !== undefined) updateData.sendReminders = data.sendReminders;
       if (data.reminderMinutes !== undefined) updateData.reminderMinutes = data.reminderMinutes;
+      if (moving) updateData.ownerAccountId = data.ownerAccountId;
 
-      const stream = await prisma.directStream.update({
-        where: { id },
-        data: updateData,
-        include: {
-          ownerAccount: {
-            select: { id: true, name: true, contactEmail: true },
+      // The team page's own game record follows it, so both always name the same account.
+      const stream = await prisma.$transaction(async (tx) => {
+        const updated = await tx.directStream.update({
+          where: { id },
+          data: updateData,
+          include: {
+            ownerAccount: {
+              select: { id: true, name: true, contactEmail: true },
+            },
           },
-        },
+        });
+        if (moving && existingStream.gameId) {
+          await tx.game.update({
+            where: { id: existingStream.gameId },
+            data: { ownerAccountId: data.ownerAccountId as string },
+          });
+        }
+        return updated;
       });
 
       logger.info({ streamId: stream.id, slug: stream.slug }, 'DirectStream updated by Super Admin');

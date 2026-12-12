@@ -173,7 +173,9 @@ Creates/updates the three TCHS direct streams and their linked games; stream adm
 |---------|--------|
 | `POST /api/admin/setup/super-admin` | Create or idempotent setup of super admin (body: `email`, `password`) |
 | `POST /api/admin/login` | Admin login (body: `email`, `password`) → returns `sessionToken`, `mfaRequired` |
-| `POST /api/admin/direct-streams` | Create direct stream (requires `Authorization: Bearer <sessionToken>`, super_admin only) |
+| `GET /api/admin/direct-streams/owner-accounts` | Owner accounts a team page can belong to, each with its active people (`ownerCount`, `members[{email, level}]`) |
+| `POST /api/admin/direct-streams` | Create direct stream (requires `Authorization: Bearer <sessionToken>`, super_admin only). Body must include `ownerAccountId`; the account must have at least one active Owner (there is no default account) |
+| `PATCH /api/admin/direct-streams/:id` | Update a stream. Send `ownerAccountId` to move it (and its game record) to another account that has an Owner; a paid page can only move to an account that can take payments |
 
 All admin endpoints are on the **API** host: `https://api.fieldview.live` in production, `http://localhost:4301` locally.
 

@@ -11,6 +11,16 @@ const BASE_URL = (process.env.APP_URL || 'https://fieldview.live').replace(/\/$/
 const FROM_EMAIL = process.env.EMAIL_FROM || 'noreply@fieldview.live';
 const COMPANY_NAME = 'FieldView.Live';
 
+/** Anything a person typed goes through this before it lands in email HTML. */
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export class AuthEmailService {
   /**
    * Send password reset email
@@ -56,6 +66,94 @@ export class AuthEmailService {
       logger.info(`Password reset email sent to ${to}`);
     } catch (error) {
       logger.error({ error }, 'Failed to send password reset email');
+      throw error;
+    }
+  }
+
+  /**
+   * Invitation to help run a team account. The link opens the set-password page; setting a
+   * password is what activates the new login.
+   */
+  async sendOwnerInviteEmail(params: {
+    to: string;
+    token: string;
+    accountName: string;
+    invitedBy: string;
+    level: 'owner' | 'manager';
+  }): Promise<void> {
+    const { to, token, accountName, invitedBy, level } = params;
+
+    const inviteUrl = `${BASE_URL}/reset-password?token=${token}&invite=1`;
+    const roleName = level === 'owner' ? 'an Owner' : 'a Manager';
+    const roleCan =
+      level === 'owner'
+        ? 'Owners can do everything: schedule games, set prices, connect payouts and add or remove people.'
+        : 'Managers can schedule games, set stream links and run the scoreboard.';
+
+    const safeAccount = escapeHtml(accountName);
+    const safeInviter = escapeHtml(invitedBy);
+
+    const html = `
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>You're invited</title></head>
+<body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; background-color: #0f172a; color: #e2e8f0;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #0f172a;">
+    <tr><td align="center" style="padding: 40px 20px;">
+      <table width="600" cellpadding="0" cellspacing="0" style="background-color: #1e293b; border-radius: 8px; overflow: hidden;">
+        <tr><td style="background: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%); padding: 30px; text-align: center;">
+          <h1 style="margin: 0; color: #ffffff; font-size: 28px; font-weight: 600;">${COMPANY_NAME}</h1>
+        </td></tr>
+        <tr><td style="padding: 40px 30px;">
+          <h2 style="margin: 0 0 20px; color: #f1f5f9; font-size: 20px; font-weight: 600;">You're invited to help run ${safeAccount}</h2>
+          <p style="margin: 0 0 20px; color: #cbd5e1; line-height: 1.6; font-size: 16px;">
+            ${safeInviter} added you to <strong style="color: #f1f5f9;">${safeAccount}</strong> on ${COMPANY_NAME} as ${roleName}.
+            ${roleCan}
+          </p>
+          <table width="100%" cellpadding="0" cellspacing="0" style="margin: 30px 0;"><tr><td align="center">
+            <a href="${inviteUrl}" style="display: inline-block; background: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%); color: #ffffff; padding: 14px 32px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 16px;">Set your password</a>
+          </td></tr></table>
+          <p style="margin: 20px 0; color: #94a3b8; font-size: 14px; line-height: 1.6;">This link works for <strong style="color: #f1f5f9;">7 days</strong>. After you set a password, sign in at fieldview.live/owners/login with this email.</p>
+          <p style="margin: 20px 0; color: #94a3b8; font-size: 14px; line-height: 1.6;">Or copy and paste this URL into your browser:</p>
+          <p style="margin: 0 0 20px; padding: 12px; background-color: #0f172a; border-radius: 4px; word-break: break-all; font-size: 13px; color: #94a3b8; font-family: monospace;">${inviteUrl}</p>
+          <div style="border-top: 1px solid #334155; padding-top: 20px; margin-top: 30px;">
+            <p style="margin: 0; color: #64748b; font-size: 13px; line-height: 1.6;">If you weren't expecting this, you can ignore this email. Nothing happens unless you set a password.</p>
+          </div>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>
+    `.trim();
+
+    const text = `
+You're invited to help run ${accountName}
+
+${invitedBy} added you to ${accountName} on ${COMPANY_NAME} as ${roleName}.
+${roleCan}
+
+Set your password to accept (the link works for 7 days):
+
+${inviteUrl}
+
+After that, sign in at ${BASE_URL}/owners/login with this email.
+
+If you weren't expecting this, you can ignore this email. Nothing happens unless you set a password.
+    `.trim();
+
+    const emailProvider = getEmailProvider();
+    try {
+      await emailProvider.sendEmail({
+        to,
+        from: FROM_EMAIL,
+        subject: `You're invited to help run ${accountName} on ${COMPANY_NAME}`,
+        html,
+        text,
+      });
+      logger.info(`Co-owner invitation email sent to ${to}`);
+    } catch (error) {
+      logger.error({ error }, 'Failed to send co-owner invitation email');
       throw error;
     }
   }
