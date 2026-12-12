@@ -91,7 +91,13 @@ export default function PaymentPage() {
               type="button"
               className="w-full"
               data-testid="btn-retry-checkout"
-              onClick={() => window.location.reload()}
+              onClick={() => {
+                // After a cancel the page carries ?cancelled=1; a plain reload would
+                // show "Payment was cancelled" again instead of reopening checkout.
+                const url = new URL(window.location.href);
+                url.searchParams.delete('cancelled');
+                window.location.href = url.toString();
+              }}
             >
               Try again
             </Button>

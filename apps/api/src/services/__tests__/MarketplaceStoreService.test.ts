@@ -198,6 +198,8 @@ describe('MarketplaceStoreService (relay Connect Hub contract)', () => {
         amountCents: 100,
         currency: 'USD',
         returnUrl: 'https://fieldview.live/checkout/purchase-1/success',
+        // A parent who backs out lands on the cancel page, not on "Processing Payment…".
+        cancelUrl: 'https://fieldview.live/checkout/purchase-1/payment?cancelled=1',
         description: 'TCHS vs Rivals',
         feeBps: 500,
         idempotencyKey: expect.stringMatching(/^checkout-purchase-1-[0-9a-f]{12}$/),

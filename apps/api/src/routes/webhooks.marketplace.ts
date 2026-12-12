@@ -157,7 +157,12 @@ router.post('/marketplace', (req, res, next) => {
         if (!purchase) {
           return res.status(200).json({ received: true });
         }
-        if (!FULFILLABLE_STATUSES.has(purchase.status)) {
+        // The relay redelivers an event whose first delivery failed partway (e.g. the
+        // purchase was marked paid but the entitlement wasn't created). Let it through
+        // so fulfillment can finish; fulfillment is idempotent.
+        const redeliveryOfRecordedPayment =
+          purchase.status === 'paid' && purchase.paymentProviderPaymentId === paymentId;
+        if (!FULFILLABLE_STATUSES.has(purchase.status) && !redeliveryOfRecordedPayment) {
           if (purchase.paymentProviderPaymentId && purchase.paymentProviderPaymentId !== paymentId) {
             // The parent paid twice for one purchase (e.g. Pay, back, Pay). Access is
             // already granted by the first payment, so give the second one back.

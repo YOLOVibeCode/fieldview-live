@@ -277,6 +277,36 @@ describe('POST /api/webhooks/marketplace (event v1)', () => {
     expect(storeRefund).not.toHaveBeenCalled();
   });
 
+  // The first delivery marked the purchase paid, then failed before the parent got
+  // access. The relay's retry must finish the job, not stop at "already paid".
+  it('finishes fulfillment when the same payment is delivered again', async () => {
+    getById.mockResolvedValue({
+      id: 'purchase_1',
+      status: 'paid',
+      amountCents: 500,
+      viewerId: 'v1',
+      paymentProviderPaymentId: 'pay_1',
+    });
+    const res = await send(v1('marketplace.purchase.paid'));
+    expect(res.status).toBe(200);
+    expect(fulfillPaidPurchase).toHaveBeenCalledTimes(1);
+    const [input] = fulfillPaidPurchase.mock.calls[0] as [{ paymentId: string }];
+    expect(input.paymentId).toBe('pay_1');
+  });
+
+  it('does not re-fulfill a refunded purchase when its payment is delivered again', async () => {
+    getById.mockResolvedValue({
+      id: 'purchase_1',
+      status: 'refunded',
+      amountCents: 500,
+      viewerId: 'v1',
+      paymentProviderPaymentId: 'pay_1',
+    });
+    await send(v1('marketplace.purchase.paid'));
+    expect(fulfillPaidPurchase).not.toHaveBeenCalled();
+    expect(storeRefund).not.toHaveBeenCalled();
+  });
+
   it('marks the coach not ready when their seller disconnects', async () => {
     ownerFindById.mockResolvedValue({ id: 'owner_1', paymentsConnectedAt: new Date() });
     const res = await send(

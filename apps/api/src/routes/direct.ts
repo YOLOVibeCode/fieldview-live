@@ -33,8 +33,7 @@ import {
   getOwnerPaymentsReadiness,
 } from '../lib/payments-readiness';
 import { checkStreamAccess, streamAccessCredentials } from '../lib/stream-entitlement';
-import { directStreamWatchUrl } from '../lib/receipt-stream-url';
-import { getEmailProvider } from '../lib/email';
+import { claimWatchLinkSend, emailDirectWatchLink, findActiveDirectEntitlement } from '../lib/direct-watch-link';
 import { accessLinkRateLimit } from '../middleware/rateLimit';
 import { parseDirectKey, rewriteHierarchicalDirectPath } from '../lib/direct-slug';
 import { resolveMuxStreamType } from '../lib/mux-stream-type';
@@ -860,30 +859,45 @@ router.post(
   (req: Request, res: Response, next: NextFunction) => {
     void (async () => {
       try {
-        console.log('[CHECKOUT] Route hit! slug:', req.params.slug);
-        console.log('[CHECKOUT] Body:', JSON.stringify(req.body, null, 2));
-        
         const { slug } = req.params;
-        
+
         if (!slug) {
-          console.log('[CHECKOUT] ERROR: No slug');
           throw new BadRequestError('Slug is required');
         }
-        
+
         // Validate request body
-        console.log('[CHECKOUT] Validating request body...');
         const validation = DirectStreamCheckoutSchema.safeParse(req.body);
         if (!validation.success) {
-          console.log('[CHECKOUT] Validation failed:', validation.error);
           throw new BadRequestError('Invalid request', validation.error.errors.map((e: any) => `${e.path.join('.')}: ${e.message}`).join(', '));
         }
 
         const { email, firstName, lastName, phone, returnUrl } = validation.data;
-        console.log('[CHECKOUT] Validation passed. Getting payment service...');
+
+        // A parent who already paid for this stream (on another device, or after
+        // losing the tab) gets their watch link by email instead of a second charge.
+        // Only the inbox owner receives the link, so typing someone else's email
+        // unlocks nothing.
+        const { key: pageKey, parentSlug } = parseDirectKey(slug);
+        const paidStream = await prisma.directStream.findUnique({
+          where: { slug: parentSlug },
+          select: { id: true, title: true },
+        });
+        const existingAccess = paidStream ? await findActiveDirectEntitlement(paidStream.id, email) : null;
+        if (paidStream && existingAccess) {
+          if (claimWatchLinkSend(paidStream.id, email)) {
+            await emailDirectWatchLink({
+              pageKey,
+              streamTitle: paidStream.title,
+              email,
+              tokenId: existingAccess.tokenId,
+            });
+          }
+          logger.info({ slug }, 'DirectStream checkout skipped: this email already has access; watch link emailed');
+          return res.json({ alreadyPaid: true });
+        }
 
         // Get payment service
         const paymentService = getPaymentService();
-        console.log('[CHECKOUT] Payment service obtained. Creating checkout...');
 
         // Create checkout session
         const result = await paymentService.createDirectStreamCheckout(
@@ -895,29 +909,18 @@ router.post(
           returnUrl
         );
 
-        console.log('[CHECKOUT] Checkout created successfully:', result.purchaseId);
-
-        logger.info({ 
-          slug, 
-          email, 
-          purchaseId: result.purchaseId 
+        logger.info({
+          slug,
+          purchaseId: result.purchaseId
         }, 'DirectStream checkout session created');
 
         res.json(result);
       } catch (error: any) {
-        // Enhanced error logging for debugging
-        console.error('[CHECKOUT ERROR] Full error:', error);
-        console.error('[CHECKOUT ERROR] Error stack:', error.stack);
-        console.error('[CHECKOUT ERROR] Error name:', error.name);
-        console.error('[CHECKOUT ERROR] Error message:', error.message);
-        
-        logger.error({ 
-          error, 
+        logger.error({
+          error,
           errorName: error.name,
           errorMessage: error.message,
-          errorStack: error.stack,
           slug: req.params.slug,
-          email: req.body?.email
         }, 'Failed to create checkout session');
         
         // AppError instances are already thrown and handled by middleware
@@ -1248,44 +1251,10 @@ router.post(
           where: { slug: parentSlug },
           select: { id: true, title: true },
         });
-        // Checkout stores the email as typed, so match it without regard to case.
-        const viewers = stream
-          ? await prisma.viewerIdentity.findMany({
-              where: { email: { equals: email, mode: 'insensitive' } },
-              select: { id: true },
-            })
-          : [];
-        const entitlement = viewers.length > 0 && stream
-          ? await prisma.entitlement.findFirst({
-              where: {
-                purchase: { viewerId: { in: viewers.map((v) => v.id) }, directStreamId: stream.id },
-                status: 'active',
-                validTo: { gte: new Date() },
-              },
-              select: { tokenId: true },
-              orderBy: { validFrom: 'desc' },
-            })
-          : null;
+        const entitlement = stream ? await findActiveDirectEntitlement(stream.id, email) : null;
 
         if (stream && entitlement) {
-          const watchUrl = directStreamWatchUrl(key, entitlement.tokenId);
-          const text = [
-            `Here is your link to watch ${stream.title}:`,
-            ``,
-            watchUrl,
-            ``,
-            `Anyone with this link can watch, so keep it to yourself.`,
-          ].join('\n');
-          try {
-            await getEmailProvider().sendEmail({
-              to: email,
-              subject: `Your FieldView.Live watch link`,
-              text,
-              html: text.replace(/\n/g, '<br>'),
-            });
-          } catch (emailError) {
-            logger.error({ emailError, slug: parentSlug }, 'Failed to send access link email');
-          }
+          await emailDirectWatchLink({ pageKey: key, streamTitle: stream.title, email, tokenId: entitlement.tokenId });
         }
 
         return res.status(202).json({ sent: true });
