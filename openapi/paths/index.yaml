@@ -12,6 +12,12 @@
   $ref: './public.yaml#/paths/~1public~1watch~1{token}'
 
 # Owner endpoints
+/auth/magic-link/request:
+  $ref: './owners.yaml#/paths/~1auth~1magic-link~1request'
+
+/auth/magic-link/consume:
+  $ref: './owners.yaml#/paths/~1auth~1magic-link~1consume'
+
 /owners/me:
   $ref: './owners.yaml#/paths/~1owners~1me'
 

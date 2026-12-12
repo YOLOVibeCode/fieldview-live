@@ -61,6 +61,33 @@ export class AuthEmailService {
   }
 
   /**
+   * Send owner magic-link sign-in email. Token lives in the URL fragment.
+   */
+  async sendOwnerSignInLinkEmail(params: { to: string; token: string }): Promise<void> {
+    const { to, token } = params;
+    const signInUrl = `${BASE_URL}/owners/magic-link#token=${token}`;
+    const expiryMinutes = 15;
+
+    const html = this.buildOwnerSignInLinkHtml({ signInUrl, expiryMinutes });
+    const text = this.buildOwnerSignInLinkText({ signInUrl, expiryMinutes });
+    const emailProvider = getEmailProvider();
+
+    try {
+      await emailProvider.sendEmail({
+        to,
+        from: FROM_EMAIL,
+        subject: 'Sign in to FieldView',
+        html,
+        text,
+      });
+      logger.info('Owner sign-in link email sent');
+    } catch (error) {
+      logger.error({ error }, 'Failed to send owner sign-in link email');
+      throw error;
+    }
+  }
+
+  /**
    * Send viewer access refresh email
    */
   async sendViewerRefreshEmail(params: {
@@ -303,6 +330,68 @@ export class AuthEmailService {
     `.trim();
   }
 
+  private buildOwnerSignInLinkHtml(params: { signInUrl: string; expiryMinutes: number }): string {
+    const { signInUrl, expiryMinutes } = params;
+    return `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign in to FieldView</title>
+</head>
+<body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background-color: #0f172a; color: #e2e8f0;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #0f172a;">
+    <tr>
+      <td align="center" style="padding: 40px 20px;">
+        <table width="600" cellpadding="0" cellspacing="0" style="background-color: #1e293b; border-radius: 8px; overflow: hidden;">
+          <tr>
+            <td style="background: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%); padding: 30px; text-align: center;">
+              <h1 style="margin: 0; color: #ffffff; font-size: 28px; font-weight: 600;">${COMPANY_NAME}</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 40px 30px;">
+              <h2 style="margin: 0 0 20px; color: #f1f5f9; font-size: 20px; font-weight: 600;">Hello,</h2>
+              <p style="margin: 0 0 20px; color: #cbd5e1; line-height: 1.6; font-size: 16px;">
+                Use this link to sign in to your FieldView owner account. It works once and expires in ${expiryMinutes} minutes.
+              </p>
+              <table width="100%" cellpadding="0" cellspacing="0" style="margin: 30px 0;">
+                <tr>
+                  <td align="center">
+                    <a href="${signInUrl}" style="display: inline-block; background: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%); color: #ffffff; padding: 14px 32px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 16px;">
+                      Sign in
+                    </a>
+                  </td>
+                </tr>
+              </table>
+              <p style="margin: 20px 0; color: #94a3b8; font-size: 14px; line-height: 1.6;">
+                Or copy and paste this URL into your browser:
+              </p>
+              <p style="margin: 0 0 20px; padding: 12px; background-color: #0f172a; border-radius: 4px; word-break: break-all; font-size: 13px; color: #94a3b8; font-family: monospace;">
+                ${signInUrl}
+              </p>
+              <p style="margin: 20px 0 0; color: #94a3b8; font-size: 14px; line-height: 1.6;">
+                If you did not ask for this, you can ignore this email.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 20px 30px; background-color: #0f172a; text-align: center;">
+              <p style="margin: 0; color: #64748b; font-size: 12px;">
+                © ${new Date().getFullYear()} ${COMPANY_NAME}
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+    `.trim();
+  }
+
   // ============================================
   // PLAIN TEXT TEMPLATES
   // ============================================
@@ -329,6 +418,22 @@ ${resetUrl}
 This link expires in ${expiryMinutes} minutes.
 
 If you didn't request this password reset, you can safely ignore this email. Your password will not be changed.
+
+---
+© ${new Date().getFullYear()} ${COMPANY_NAME} • Live Sports Streaming
+    `.trim();
+  }
+
+  private buildOwnerSignInLinkText(params: { signInUrl: string; expiryMinutes: number }): string {
+    const { signInUrl, expiryMinutes } = params;
+    return `
+Hello,
+
+Use this link to sign in to your FieldView owner account. It works once and expires in ${expiryMinutes} minutes.
+
+${signInUrl}
+
+If you did not ask for this, you can ignore this email.
 
 ---
 © ${new Date().getFullYear()} ${COMPANY_NAME} • Live Sports Streaming

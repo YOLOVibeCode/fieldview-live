@@ -164,6 +164,34 @@ export const passwordResetRequestRateLimit = createRateLimiter({
 });
 
 /**
+ * Asking for an owner sign-in link: 5 per IP per 15 minutes.
+ */
+export const magicLinkRequestRateLimit = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  message: {
+    error: { code: 'RATE_LIMIT', message: 'Too many sign-in link requests, please try again later.' },
+  },
+  keyGenerator: (req: Request) => `magic-link:${ipKeyGenerator(req.ip || 'unknown')}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+/**
+ * Using an owner sign-in link: 20 per IP per 15 minutes.
+ */
+export const magicLinkConsumeRateLimit = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: {
+    error: { code: 'RATE_LIMIT', message: 'Too many attempts, please try again later.' },
+  },
+  keyGenerator: (req: Request) => `magic-link-consume:${ipKeyGenerator(req.ip || 'unknown')}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+/**
  * Checking or using a password reset link: 20 per IP per 15 minutes.
  */
 export const passwordResetTokenRateLimit = createRateLimiter({
