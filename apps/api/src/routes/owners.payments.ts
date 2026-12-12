@@ -19,7 +19,7 @@ import { z } from 'zod';
 import { NotFoundError, UnauthorizedError } from '../lib/errors';
 import { getMarketplaceConfig } from '../lib/marketplace';
 import { prisma } from '../lib/prisma';
-import { requireOwnerAuth, type AuthRequest } from '../middleware/auth';
+import { requireOwnerAuth, requireOwnerLevel, type AuthRequest } from '../middleware/auth';
 import { validateRequest } from '../middleware/validation';
 import { OwnerAccountRepository } from '../repositories/implementations/OwnerAccountRepository';
 import type { IMarketplaceStoreOnboarding, MarketplaceSellerStatus } from '../services/MarketplaceStoreService';
@@ -78,6 +78,7 @@ const AgreementSchema = z.object({ version: z.string().min(1).max(32).optional()
 router.post(
   '/me/payments/agreement',
   requireOwnerAuth,
+  requireOwnerLevel,
   validateRequest({ body: AgreementSchema }),
   (req: AuthRequest, res, next) => {
     void (async () => {
@@ -96,7 +97,7 @@ router.post(
   },
 );
 
-router.post('/me/payments/connect', requireOwnerAuth, (req: AuthRequest, res, next) => {
+router.post('/me/payments/connect', requireOwnerAuth, requireOwnerLevel, (req: AuthRequest, res, next) => {
   void (async () => {
     try {
       const { repo, owner } = await loadOwner(req);

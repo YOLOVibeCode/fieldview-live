@@ -8,12 +8,19 @@ import { AppError, formatErrorResponse } from '../../lib/errors';
 import type { IMarketplaceStoreOnboarding, MarketplaceSellerStatus } from '../../services/MarketplaceStoreService';
 import { createOwnersPaymentsRouter, setMarketplaceStoreService } from '../owners.payments';
 
-vi.mock('../../middleware/auth', () => ({
-  requireOwnerAuth: (req: Request & { ownerAccountId?: string }, _res: Response, next: NextFunction) => {
-    req.ownerAccountId = 'owner-1';
-    next();
-  },
-}));
+const who = vi.hoisted(() => ({ role: 'owner_admin' as string }));
+
+vi.mock('../../middleware/auth', async () => {
+  const actual = await vi.importActual<typeof import('../../middleware/auth')>('../../middleware/auth');
+  return {
+    ...actual,
+    requireOwnerAuth: (req: Request & { ownerAccountId?: string; ownerRole?: string }, _res: Response, next: NextFunction) => {
+      req.ownerAccountId = 'owner-1';
+      req.ownerRole = who.role;
+      next();
+    },
+  };
+});
 
 vi.mock('../../lib/prisma', () => ({ prisma: {} }));
 
@@ -71,6 +78,7 @@ const relayStatus = (over: Partial<MarketplaceSellerStatus> = {}): MarketplaceSe
 });
 
 beforeEach(() => {
+  who.role = 'owner_admin';
   vi.clearAllMocks();
   setMarketplaceStoreService(store as unknown as IMarketplaceStoreOnboarding);
   findById.mockResolvedValue(owner());
@@ -199,5 +207,28 @@ describe('GET /api/owners/me/payments/status', () => {
 
     expect(update).toHaveBeenCalledWith('owner-1', { paymentsConnectedAt: null });
     expect(res.body).toMatchObject({ connected: false, connectedAt: null, status: 'restricted' });
+  });
+});
+
+describe('who may connect payouts', () => {
+  it('refuses a manager on the agreement and connect steps, and asks the relay nothing', async () => {
+    who.role = 'owner_manager';
+
+    const agreement = await request(app()).post('/api/owners/me/payments/agreement').send({});
+    const connect = await request(app()).post('/api/owners/me/payments/connect').send({});
+
+    expect(agreement.status).toBe(403);
+    expect(connect.status).toBe(403);
+    expect(store.acceptAgreement).not.toHaveBeenCalled();
+    expect(store.buildOnboardingUrl).not.toHaveBeenCalled();
+  });
+
+  it('still lets a manager see whether payments are connected', async () => {
+    who.role = 'owner_manager';
+    findById.mockResolvedValue(owner());
+
+    const res = await request(app()).get('/api/owners/me/payments/status');
+
+    expect(res.status).toBe(200);
   });
 });

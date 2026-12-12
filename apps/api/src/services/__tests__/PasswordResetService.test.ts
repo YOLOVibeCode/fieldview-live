@@ -170,6 +170,37 @@ describe('confirmReset', () => {
     expect(repo.invalidateAllForUser).toHaveBeenCalledWith('user-1', 'owner_user');
   });
 
+  it('activates an invited co-owner when they set their password', async () => {
+    repo.findByTokenHash.mockResolvedValue(storedToken());
+    ownerFindUnique.mockResolvedValue({ id: 'user-1', status: 'invited' });
+
+    const result = await service.confirmReset({ token: 'raw-token', newPassword: STRONG_PASSWORD });
+
+    expect(result.success).toBe(true);
+    const update = ((ownerUpdate.mock.calls as unknown[][])[0]?.[0] ?? {}) as { data: { status?: string } };
+    expect(update.data.status).toBe('active');
+  });
+
+  it('leaves a removed co-owner removed when a password is set', async () => {
+    repo.findByTokenHash.mockResolvedValue(storedToken());
+    ownerFindUnique.mockResolvedValue({ id: 'user-1', status: 'disabled' });
+
+    await service.confirmReset({ token: 'raw-token', newPassword: STRONG_PASSWORD });
+
+    const update = ((ownerUpdate.mock.calls as unknown[][])[0]?.[0] ?? {}) as { data: { status?: string } };
+    expect(update.data.status).toBeUndefined();
+  });
+
+  it('does not change the status of an active coach who resets their password', async () => {
+    repo.findByTokenHash.mockResolvedValue(storedToken());
+    ownerFindUnique.mockResolvedValue({ id: 'user-1', status: 'active' });
+
+    await service.confirmReset({ token: 'raw-token', newPassword: STRONG_PASSWORD });
+
+    const update = ((ownerUpdate.mock.calls as unknown[][])[0]?.[0] ?? {}) as { data: { status?: string } };
+    expect(update.data.status).toBeUndefined();
+  });
+
   it('refuses a weak password and leaves the account alone', async () => {
     repo.findByTokenHash.mockResolvedValue(storedToken());
 

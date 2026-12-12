@@ -40,7 +40,17 @@ import type {
 } from '../../modules/coach-text/interfaces';
 import { createOwnersTextCommandsRouter } from '../owners.text-commands';
 
-vi.mock('../../lib/prisma', () => ({ prisma: {} }));
+// The real owner middleware checks the login is still active; this file's fake login rows answer it.
+const ownerRows = vi.hoisted(() => ({
+  lookup: (_email: string): { id: string; ownerAccountId: string; role: string; status: string } | null => null,
+}));
+vi.mock('../../lib/prisma', () => ({
+  prisma: {
+    ownerUser: {
+      findUnique: ({ where }: { where: { email: string } }) => Promise.resolve(ownerRows.lookup(where.email)),
+    },
+  },
+}));
 
 // The code limiter (10 per 15 minutes) is covered in owners.text-commands.ratelimit.test.ts.
 vi.mock('../../middleware/rateLimit', () => ({
@@ -172,6 +182,10 @@ describe('owner text commands routes', () => {
     links = new FakeLinkStore();
     commands = new FakeCommandLog(clock);
     logins = new FakeLogins();
+    ownerRows.lookup = (email) => {
+      const row = logins.rows.find((r) => r.email === email);
+      return row ? { id: row.ownerUserId, ownerAccountId: row.ownerAccountId, role: 'owner_admin', status: row.status } : null;
+    };
     const settings = new FakeSettingsStore();
     const conversations = new FakeConversationStore();
     const consent = new FakeConsent(clock);

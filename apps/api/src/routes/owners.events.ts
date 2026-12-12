@@ -9,7 +9,7 @@ import express, { type Router, type Response, type NextFunction } from 'express'
 import { z } from 'zod';
 
 import { prisma } from '../lib/prisma';
-import { requireOwnerAuth, type AuthRequest } from '../middleware/auth';
+import { forbidManagerMoneyFields, requireOwnerAuth, type AuthRequest } from '../middleware/auth';
 import { validateRequest } from '../middleware/validation';
 import { EventRepository } from '../repositories/implementations/EventRepository';
 import { MembershipRepository } from '../repositories/implementations/MembershipRepository';
@@ -111,6 +111,7 @@ router.get(
 router.post(
   '/me/orgs/:orgShortName/channels/:teamSlug/events',
   requireOwnerAuth,
+  forbidManagerMoneyFields,
   validateRequest({ body: CreateEventSchema }),
   (req: AuthRequest, res: Response, next: NextFunction) => {
     void (async () => {
@@ -183,6 +184,7 @@ router.post(
 router.patch(
   '/me/events/:eventId',
   requireOwnerAuth,
+  forbidManagerMoneyFields,
   validateRequest({ body: UpdateEventSchema }),
   (req: AuthRequest, res: Response, next: NextFunction) => {
     void (async () => {

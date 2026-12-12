@@ -11,14 +11,14 @@ vi.mock('next/link', () => ({
   default: ({ children, href }: any) => <a href={href}>{children}</a>,
 }));
 
-const { push } = vi.hoisted(() => ({ push: vi.fn() }));
+const { push, params } = vi.hoisted(() => ({ push: vi.fn(), params: { invite: null as string | null } }));
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
     push,
   }),
   useSearchParams: () => ({
-    get: vi.fn((key: string) => (key === 'token' ? 'test-token-123' : null)),
+    get: vi.fn((key: string) => (key === 'token' ? 'test-token-123' : key === 'invite' ? params.invite : null)),
   }),
 }));
 
@@ -28,6 +28,7 @@ global.fetch = vi.fn();
 describe('ResetPasswordPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    params.invite = null;
     
     // Default mock for token verification
     (fetch as any).mockResolvedValue({
@@ -269,5 +270,42 @@ describe('ResetPasswordPage', () => {
       );
     });
   });
-});
 
+  describe('opened from an invitation to help run a team account', () => {
+    beforeEach(() => {
+      params.invite = '1';
+    });
+
+    it('asks them to set a password, not to reset one', async () => {
+      render(<ResetPasswordPage />);
+
+      expect(screen.getByTestId('heading-reset')).toHaveTextContent('Set Your Password');
+      expect(screen.getByTestId('subheading-reset')).toHaveTextContent(/invitation/i);
+      await waitFor(() => expect(screen.getByTestId('form-reset-password')).toBeInTheDocument());
+    });
+
+    it('says the password is set, and sends them to sign in', async () => {
+      const user = userEvent.setup();
+      const mockFetch = vi.mocked(fetch);
+      mockFetch
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ valid: true }) } as Response)
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ message: 'ok' }) } as Response);
+      render(<ResetPasswordPage />);
+      await waitFor(() => expect(screen.getByTestId('form-reset-password')).toBeInTheDocument());
+
+      await user.type(screen.getByTestId('input-new-password'), 'NewStrongPass123!');
+      await user.type(screen.getByTestId('input-confirm-password'), 'NewStrongPass123!');
+      await user.click(screen.getByTestId('btn-submit-reset'));
+
+      await waitFor(() => expect(screen.getByText('Password set. Welcome aboard!')).toBeInTheDocument());
+      await waitFor(() => expect(push).toHaveBeenCalledWith('/owners/login?invited=1'), { timeout: 3500 });
+    });
+  });
+
+  it('still says reset for someone who forgot their password', async () => {
+    render(<ResetPasswordPage />);
+
+    expect(screen.getByTestId('heading-reset')).toHaveTextContent('Set New Password');
+    await waitFor(() => expect(screen.getByTestId('form-reset-password')).toBeInTheDocument());
+  });
+});

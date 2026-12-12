@@ -149,6 +149,22 @@ export const coachTextLinkRateLimit = createRateLimiter({
 });
 
 /**
+ * Inviting or re-inviting a co-owner: 10 per owner account per hour. Each one sends an email
+ * to someone the coach typed in.
+ */
+export const ownerInviteRateLimit = createRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  message: {
+    error: { code: 'RATE_LIMIT', message: 'Too many invitations, please try again later.' },
+  },
+  keyGenerator: (req: Request) =>
+    `owner-invite:${(req as { ownerAccountId?: string }).ownerAccountId ?? ipKeyGenerator(req.ip || 'unknown')}`,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+/**
  * Asking for a password reset link: 5 per IP per 15 minutes. Each request can send an email.
  * (The service also allows 3 links per email per hour, without saying so to the caller.)
  */

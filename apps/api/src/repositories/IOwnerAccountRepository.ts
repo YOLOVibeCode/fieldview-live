@@ -19,7 +19,9 @@ export interface CreateOwnerUserData {
   ownerAccountId: string;
   email: string;
   passwordHash: string;
-  role: 'owner_admin' | 'association_admin' | 'association_operator';
+  role: 'owner_admin' | 'owner_manager' | 'association_admin' | 'association_operator';
+  /** Defaults to 'active'. An invited co-owner is 'invited' until they set a password. */
+  status?: 'active' | 'invited';
   termsAcceptedAt?: Date;
   termsVersion?: string;
 }
