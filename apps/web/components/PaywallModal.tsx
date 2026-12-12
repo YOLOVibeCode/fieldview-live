@@ -66,6 +66,7 @@ export function PaywallModal({
   const [accessLinkEmail, setAccessLinkEmail] = useState('');
   const [accessLinkSending, setAccessLinkSending] = useState(false);
   const [accessLinkSent, setAccessLinkSent] = useState(false);
+  const [alreadyPaidEmail, setAlreadyPaidEmail] = useState<string | null>(null);
 
   const priceDisplay = (priceInCents / 100).toFixed(2);
 
@@ -101,11 +102,20 @@ export function PaywallModal({
     setError(null);
     setCreatingPurchase(true);
     try {
-      const { purchaseId: createdId } = await apiRequest<{ purchaseId: string }>(
+      const result = await apiRequest<{ purchaseId?: string; alreadyPaid?: boolean }>(
         `/api/direct/${slug}/checkout`,
         { method: 'POST', body: JSON.stringify({ email, firstName, lastName }) }
       );
-      setPurchaseId(createdId);
+      if (result.alreadyPaid) {
+        // This email already has access (paid on another device): the server
+        // emailed the watch link instead of charging again.
+        setAlreadyPaidEmail(email);
+        return;
+      }
+      if (!result.purchaseId) {
+        throw new Error('Checkout could not start. Please try again.');
+      }
+      setPurchaseId(result.purchaseId);
       setStep('payment');
     } catch (err) {
       setError(getUserFriendlyMessage(err));
@@ -190,8 +200,22 @@ export function PaywallModal({
             <ErrorBanner message={error} onDismiss={() => setError(null)} data-testid="error-paywall" />
           )}
 
+          {alreadyPaidEmail && (
+            <div
+              data-testid="paywall-already-paid-sent"
+              className="rounded-md border border-green-300 bg-green-50 p-4 text-sm text-green-900"
+              role="status"
+            >
+              <p className="font-medium">You already paid for this game.</p>
+              <p className="mt-1">
+                We emailed your watch link to <strong>{alreadyPaidEmail}</strong>. Open it on this device to watch.
+                You were not charged again.
+              </p>
+            </div>
+          )}
+
           {/* Step 1: Viewer info */}
-          {step === 'info' && (
+          {step === 'info' && !alreadyPaidEmail && (
             <form data-testid="form-paywall-info" onSubmit={handleInfoSubmit} className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="paywall-email">Email Address</Label>
@@ -276,7 +300,7 @@ export function PaywallModal({
             </form>
           )}
 
-          {step === 'info' && (
+          {step === 'info' && !alreadyPaidEmail && (
             <div className="border-t border-outline pt-4" data-testid="paywall-already-paid">
               {accessLinkSent ? (
                 <p data-testid="access-link-sent" className="text-sm text-muted-foreground" role="status">

@@ -12,6 +12,11 @@ const POLL_INTERVAL_MS = 2000;
 // The store's webhook normally lands within seconds; after this, stop polling
 // and point the viewer to the receipt email, which carries the same watch link.
 const POLL_TIMEOUT_MS = 2 * 60 * 1000;
+// A card payment is usually confirmed within seconds. Past this, the parent may
+// have backed out of Stripe's page (which can return here too), so offer the
+// way back to paying. Reopening payment is safe: it reuses the same Stripe
+// session, and sends a parent who did pay to this page.
+const NOT_PAID_HINT_MS = 10 * 1000;
 
 type Outcome = 'pending' | 'paid' | 'failed' | 'unconfirmed';
 
@@ -23,6 +28,14 @@ export default function CheckoutSuccessPage() {
   const [entitlementToken, setEntitlementToken] = useState<string | null>(null);
   const [watchPath, setWatchPath] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome>('pending');
+  const [showNotPaidHint, setShowNotPaidHint] = useState(false);
+  const paymentPath = `/checkout/${purchaseId}/payment`;
+
+  useEffect(() => {
+    if (outcome !== 'pending') return undefined;
+    const hint = setTimeout(() => setShowNotPaidHint(true), NOT_PAID_HINT_MS);
+    return () => clearTimeout(hint);
+  }, [outcome]);
 
   useEffect(() => {
     if (!purchaseId) return undefined;
@@ -86,6 +99,21 @@ export default function CheckoutSuccessPage() {
               Please wait while we confirm your payment.
             </CardDescription>
           </CardHeader>
+          {showNotPaidHint && (
+            <CardFooter className="flex flex-col gap-3 pt-2" data-testid="checkout-not-paid-hint">
+              <p className="text-sm text-muted-foreground text-center">
+                Didn&apos;t finish paying? You haven&apos;t been charged.
+              </p>
+              <Button
+                variant="outline"
+                className="w-full"
+                onClick={() => router.push(paymentPath)}
+                data-testid="btn-back-to-payment"
+              >
+                Back to payment
+              </Button>
+            </CardFooter>
+          )}
         </Card>
       </div>
     );
@@ -101,15 +129,24 @@ export default function CheckoutSuccessPage() {
         >
           <CardHeader className="text-center space-y-2">
             <CardTitle className="text-xl sm:text-2xl">
-              {failed ? "Payment didn't go through" : 'Still confirming your payment'}
+              {failed ? "Payment didn't go through" : "We haven't received your payment"}
             </CardTitle>
             <CardDescription className="text-sm sm:text-base">
               {failed
                 ? 'You were not charged. Go back to the stream to try again.'
-                : "This is taking longer than usual. If the payment went through, your receipt email has your watch link. You don't need to pay again."}
+                : 'If you left the payment page before paying, you were not charged: go back to payment. If you did pay, your receipt email has your watch link, and going back to payment brings you to it.'}
             </CardDescription>
           </CardHeader>
           <CardFooter className="flex flex-col gap-3 pt-2">
+            {!failed && (
+              <Button
+                className="w-full"
+                onClick={() => router.push(paymentPath)}
+                data-testid="btn-back-to-payment"
+              >
+                Back to payment
+              </Button>
+            )}
             <Button variant="outline" className="w-full" onClick={() => router.push('/')} aria-label="Go to home page">
               Go Home
             </Button>

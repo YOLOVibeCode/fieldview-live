@@ -241,6 +241,11 @@ export class MarketplaceStoreService implements IMarketplaceStoreOnboarding, IMa
       amountCents: input.amountCents,
       currency: input.currency,
       returnUrl: input.successUrl,
+      // Where Stripe sends a parent who backs out. Without it Stripe uses the
+      // success page, which then waits on a payment that never happened. The
+      // relay passes it through once its seller charge route forwards cancelUrl.
+      // Fixed per purchase, so it stays out of the idempotency key.
+      cancelUrl: input.cancelUrl,
       description: input.description,
       feeBps: input.feeBps,
       idempotencyKey: checkoutIdempotencyKey(input),

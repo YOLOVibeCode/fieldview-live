@@ -55,6 +55,42 @@ describe('PaywallModal', () => {
     );
   });
 
+  function fillAndContinue() {
+    fireEvent.change(screen.getByTestId('input-paywall-email'), { target: { value: 'buyer@example.com' } });
+    fireEvent.change(screen.getByTestId('input-paywall-first-name'), { target: { value: 'Pat' } });
+    fireEvent.change(screen.getByTestId('input-paywall-last-name'), { target: { value: 'Parent' } });
+    fireEvent.click(screen.getByTestId('btn-continue-to-payment'));
+  }
+
+  // Paid on a laptop, opening the game on a phone: the server emails the link
+  // instead of starting a second charge, and the parent is told so.
+  it('tells a parent who already paid that the link was emailed, with no payment step', async () => {
+    vi.mocked(apiRequest).mockImplementation(async (url: string) =>
+      url.endsWith('/checkout') ? { alreadyPaid: true } : null,
+    );
+    render(<PaywallModal {...defaultProps} />);
+
+    fillAndContinue();
+
+    await waitFor(() => expect(screen.getByTestId('paywall-already-paid-sent')).toBeInTheDocument());
+    expect(screen.getByTestId('paywall-already-paid-sent')).toHaveTextContent('buyer@example.com');
+    expect(screen.getByTestId('paywall-already-paid-sent')).toHaveTextContent('not charged again');
+    expect(screen.queryByTestId('form-paywall-payment')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('form-paywall-info')).not.toBeInTheDocument();
+  });
+
+  it('moves to the payment step for a parent who has not paid', async () => {
+    vi.mocked(apiRequest).mockImplementation(async (url: string) =>
+      url.endsWith('/checkout') ? { purchaseId: 'purchase-1', checkoutUrl: 'https://x' } : null,
+    );
+    render(<PaywallModal {...defaultProps} />);
+
+    fillAndContinue();
+
+    await waitFor(() => expect(screen.getByTestId('form-paywall-payment')).toBeInTheDocument());
+    expect(screen.queryByTestId('paywall-already-paid-sent')).not.toBeInTheDocument();
+  });
+
   it('offers the watch-link email even when payments are unavailable', () => {
     render(<PaywallModal {...defaultProps} paymentsReady={false} />);
     expect(screen.getByTestId('btn-paywall-already-paid')).toBeInTheDocument();

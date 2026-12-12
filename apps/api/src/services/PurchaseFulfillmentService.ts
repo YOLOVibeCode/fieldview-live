@@ -43,14 +43,19 @@ export class PurchaseFulfillmentService {
     const { purchase, paymentId, split, viewerEmail } = input;
     const purchaseId = purchase.id;
 
-    await this.purchaseWriter.update(purchaseId, {
-      paymentProviderPaymentId: paymentId,
-      platformFeeCents: split.platformFeeCents,
-      processorFeeCents: split.processorFeeCents,
-      ownerNetCents: split.ownerNetCents,
-      status: 'paid',
-      paidAt: new Date(),
-    });
+    // A redelivered event for a payment already recorded finishes what an earlier
+    // attempt left undone (ledger, entitlement) without rewriting the purchase.
+    const alreadyRecorded = purchase.status === 'paid' && purchase.paymentProviderPaymentId === paymentId;
+    if (!alreadyRecorded) {
+      await this.purchaseWriter.update(purchaseId, {
+        paymentProviderPaymentId: paymentId,
+        platformFeeCents: split.platformFeeCents,
+        processorFeeCents: split.processorFeeCents,
+        ownerNetCents: split.ownerNetCents,
+        status: 'paid',
+        paidAt: new Date(),
+      });
+    }
 
     try {
       const existing = await this.ledgerReader.findByReference('purchase', purchaseId);
@@ -89,15 +94,21 @@ export class PurchaseFulfillmentService {
       status: 'active',
     });
 
+    // Access is granted at this point. A failed receipt must not fail the webhook:
+    // the retry would find the entitlement and never send the receipt anyway.
     if (viewerEmail) {
-      const streamUrl = await buildReceiptStreamUrl(purchase, entitlement.tokenId);
-      await this.receiptService.sendPurchaseReceipt({
-        to: viewerEmail,
-        purchaseId,
-        amountCents: purchase.amountCents,
-        currency: purchase.currency || 'USD',
-        streamUrl,
-      });
+      try {
+        const streamUrl = await buildReceiptStreamUrl(purchase, entitlement.tokenId);
+        await this.receiptService.sendPurchaseReceipt({
+          to: viewerEmail,
+          purchaseId,
+          amountCents: purchase.amountCents,
+          currency: purchase.currency || 'USD',
+          streamUrl,
+        });
+      } catch (receiptError) {
+        logger.error({ receiptError, purchaseId }, 'Purchase receipt email failed; the parent can use "Email me my watch link"');
+      }
     }
 
     return { entitlementToken: entitlement.tokenId };
