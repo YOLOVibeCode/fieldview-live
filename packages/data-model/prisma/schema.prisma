@@ -91,6 +91,7 @@ model OwnerUser {
   organizationMemberships OrganizationMember[]
   coachTextLinks          CoachTextLink[] // Phones that text commands for this login's account
   coachTextSettings       CoachTextSettings?
+  loginTokens             OwnerLoginToken[]
 
   @@unique([email])
   @@index([ownerAccountId])
@@ -916,6 +917,26 @@ model CouponRedemption {
   @@unique([couponId, purchaseId])
   @@index([couponId])
   @@index([viewerId])
+}
+
+// Owner magic-link sign-in tokens (email). Stored as SHA-256 hashes; single-use; 15 minutes.
+model OwnerLoginToken {
+  id          String    @id @default(uuid()) @db.Uuid
+  tokenHash   String    @unique @db.VarChar(64)
+  ownerUserId String    @db.Uuid
+  email       String
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+  ipAddress   String?
+  userAgent   String?
+
+  ownerUser OwnerUser @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+
+  @@index([tokenHash])
+  @@index([email])
+  @@index([ownerUserId])
+  @@index([expiresAt])
 }
 
 // Password Reset Tokens - For OwnerUser and AdminAccount password resets

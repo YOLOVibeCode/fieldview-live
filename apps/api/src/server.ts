@@ -21,6 +21,7 @@ import { createAdminConfigRouter, createPublicPlatformFeeRouter } from './routes
 import { createAdminCouponsRouter } from './routes/admin.coupons';
 import { createAdminPlatformRouter } from './routes/admin.platform';
 import { createAdminSetupRouter } from './routes/admin.setup';
+import { createMagicLinkRouter } from './routes/auth.magic-link';
 import { createPasswordResetRouter } from './routes/auth.password-reset';
 import { createHealthRouter } from './routes/health';
 import { createOwnersRouter } from './routes/owners';
@@ -135,6 +136,7 @@ app.use('/api/admin/direct-streams', createAdminDirectStreamsRouter());
 app.use('/api/admin/direct-streams', createAdminDirectStreamEventsRouter());
 app.use('/api/admin/seed', createAdminSeedRouter());
 app.use('/api/auth/password-reset', createPasswordResetRouter());
+app.use('/api/auth/magic-link', createMagicLinkRouter());
 app.use('/api/owners', createOwnersRouter());
 app.use('/api/owners', createOwnersAnalyticsRouter());
 app.use('/api/owners', createOwnersGamesRouter());
