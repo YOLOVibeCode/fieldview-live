@@ -114,6 +114,10 @@ const ownerGameExtras = {
   homeAccent: hexColor.nullable().optional(),
   awayColor: hexColor.nullable().optional(),
   awayAccent: hexColor.nullable().optional(),
+  // What a viewer pays for this one game. Null/absent = follow the team page. Owners only.
+  paywallEnabled: z.boolean().nullable().optional(),
+  priceInCents: zListPriceInCentsNullableOptional(),
+  paywallMessage: z.string().max(1000).nullable().optional(),
 };
 
 export const CreateOwnerGameSchema = z

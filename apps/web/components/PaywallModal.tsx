@@ -31,6 +31,8 @@ interface PaywallModalProps {
    *  can resolve the (anonymous) viewer's entitlement and unlock the stream in place. */
   onSuccess: (email?: string) => void;
   priceInCents: number;
+  /** 'game': the ticket opens only this game. 'team' (or unset): the whole team page. */
+  paywallScope?: 'game' | 'team';
   paywallMessage?: string | null;
   allowSavePayment?: boolean;
   /** When false, payments are blocked (coach not ready). Undefined means ready. */
@@ -50,6 +52,7 @@ export function PaywallModal({
   onClose,
   onSuccess,
   priceInCents,
+  paywallScope,
   paywallMessage,
   paymentsReady,
 }: PaywallModalProps) {
@@ -181,7 +184,15 @@ export function PaywallModal({
             </Button>
           </div>
           <CardDescription>
-            One-time payment to access this stream: <strong className="text-accent">${priceDisplay}</strong>
+            {paywallScope === 'game' ? (
+              <span data-testid="paywall-scope-note">
+                This game only · <strong className="text-accent">${priceDisplay}</strong>
+              </span>
+            ) : (
+              <>
+                One-time payment to access this stream: <strong className="text-accent">${priceDisplay}</strong>
+              </>
+            )}
           </CardDescription>
         </CardHeader>
 

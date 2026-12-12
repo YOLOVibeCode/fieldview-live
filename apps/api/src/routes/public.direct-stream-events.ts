@@ -80,7 +80,7 @@ router.get(
         
         // 🔒 Paywall enforcement (server-side): withhold the playable URL for a
         // paywalled event unless the caller proves payment (entitlement token header)
-        // or is the stream admin. Entitlements are tied to the parent direct stream.
+        // or is the stream admin. A ticket is for one game (older team-wide tickets open them all).
         // Fails closed.
         let deliverStreamUrl: string | null = config.streamUrl ?? null;
         let streamLocked = false;
@@ -90,7 +90,7 @@ router.get(
             select: { id: true, slug: true },
           });
           const entitled = parent
-            ? (await checkStreamAccess(parent, streamAccessCredentials(req))).granted
+            ? (await checkStreamAccess(parent, streamAccessCredentials(req), { id: config.id })).granted
             : false;
           if (!entitled) {
             deliverStreamUrl = null;

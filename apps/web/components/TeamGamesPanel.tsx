@@ -17,6 +17,8 @@ export interface TeamGamesPanelProps {
   teamPageId: string;
   teamSlug: string;
   ownerToken: string;
+  /** Owners set prices; Managers see them but cannot change them. */
+  canSetPrice?: boolean;
 }
 
 /** Without an end time a game counts as on for this long (the server uses the same rule). */
@@ -45,9 +47,29 @@ function toLocalInput(iso: string | null | undefined): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+type TicketMode = 'team' | 'free' | 'paid';
+
+function ticketModeOf(game: Pick<OwnerGameSummary, 'paywallEnabled'>): TicketMode {
+  if (game.paywallEnabled === true) return 'paid';
+  if (game.paywallEnabled === false) return 'free';
+  return 'team';
+}
+
+function dollars(cents: number): string {
+  return `$${(cents / 100).toFixed(2)}`;
+}
+
+/** What a typed dollar amount is in cents, or null when it is not a price of $1 or more. */
+function centsFrom(text: string): number | null {
+  const n = Number(text);
+  if (!text.trim() || !Number.isFinite(n)) return null;
+  const cents = Math.round(n * 100);
+  return cents >= 100 ? cents : null;
+}
+
 const DEFAULT_COLORS = { homeColor: '#003366', homeAccent: '#ffcc00', awayColor: '#cc0000', awayAccent: '#ffffff' };
 
-export function TeamGamesPanel({ teamPageId, teamSlug, ownerToken }: TeamGamesPanelProps) {
+export function TeamGamesPanel({ teamPageId, teamSlug, ownerToken, canSetPrice = false }: TeamGamesPanelProps) {
   const [games, setGames] = useState<OwnerGameSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showPast, setShowPast] = useState(false);
@@ -61,6 +83,9 @@ export function TeamGamesPanel({ teamPageId, teamSlug, ownerToken }: TeamGamesPa
   const [streamUrl, setStreamUrl] = useState('');
   const [setColors, setSetColors] = useState(false);
   const [colors, setColorValues] = useState(DEFAULT_COLORS);
+  const [ticket, setTicket] = useState<TicketMode>('team');
+  const [priceText, setPriceText] = useState('');
+  const [startedAs, setStartedAs] = useState<{ mode: TicketMode; cents: number | null }>({ mode: 'team', cents: null });
   const [saving, setSaving] = useState(false);
   const [cancelingId, setCancelingId] = useState<string | null>(null);
 
@@ -87,6 +112,9 @@ export function TeamGamesPanel({ teamPageId, teamSlug, ownerToken }: TeamGamesPa
     setStreamUrl('');
     setSetColors(false);
     setColorValues(DEFAULT_COLORS);
+    setTicket('team');
+    setPriceText('');
+    setStartedAs({ mode: 'team', cents: null });
   }
 
   function startEdit(game: OwnerGameSummary) {
@@ -100,6 +128,10 @@ export function TeamGamesPanel({ teamPageId, teamSlug, ownerToken }: TeamGamesPa
       game.scoreboardHomeColor || game.scoreboardHomeAccentColor || game.scoreboardAwayColor || game.scoreboardAwayAccentColor
     );
     setSetColors(hasColors);
+    const mode = ticketModeOf(game);
+    setTicket(mode);
+    setPriceText(mode === 'paid' && game.priceInCents ? String(game.priceInCents / 100) : '');
+    setStartedAs({ mode, cents: mode === 'paid' ? (game.priceInCents ?? null) : null });
     setColorValues({
       homeColor: game.scoreboardHomeColor ?? DEFAULT_COLORS.homeColor,
       homeAccent: game.scoreboardHomeAccentColor ?? DEFAULT_COLORS.homeAccent,
@@ -122,6 +154,22 @@ export function TeamGamesPanel({ teamPageId, teamSlug, ownerToken }: TeamGamesPa
       if (opponent.trim()) body.opponent = opponent.trim();
       if (side !== 'keep') body.home = side === 'home';
       if (setColors) Object.assign(body, colors);
+      if (canSetPrice) {
+        const cents = ticket === 'paid' ? centsFrom(priceText) : null;
+        const changed = ticket !== startedAs.mode || (ticket === 'paid' && cents !== startedAs.cents);
+        if (changed) {
+          if (ticket === 'paid') {
+            body.paywallEnabled = true;
+            body.priceInCents = cents;
+          } else if (ticket === 'free') {
+            body.paywallEnabled = false;
+            body.priceInCents = null;
+          } else {
+            body.paywallEnabled = null;
+            body.priceInCents = null;
+          }
+        }
+      }
 
       if (editingId) {
         await apiClient.updateOwnerTeamGame(ownerToken, teamPageId, editingId, body);
@@ -170,6 +218,11 @@ export function TeamGamesPanel({ teamPageId, teamSlug, ownerToken }: TeamGamesPa
             )}
           </span>
           <div className="flex flex-wrap items-center gap-2">
+            {ticketModeOf(game) !== 'team' && (
+              <span className="text-xs font-medium" data-testid={`badge-game-price-${game.eventSlug}`}>
+                {game.paywallEnabled ? dollars(game.priceInCents ?? 0) : 'Free'}
+              </span>
+            )}
             <DirectStreamLink slug={`${teamSlug}/${game.eventSlug}`} />
             <Button
               type="button"
@@ -340,6 +393,49 @@ export function TeamGamesPanel({ teamPageId, teamSlug, ownerToken }: TeamGamesPa
             onChange={(e) => setStreamUrl(e.target.value)}
           />
         </div>
+        {canSetPrice ? (
+          <div className="md:col-span-4 flex flex-wrap items-end gap-3">
+            <label className="text-sm">
+              Ticket
+              <select
+                className="ml-2 rounded border px-2 py-1 text-sm"
+                data-testid={`dropdown-ticket-${teamSlug}`}
+                value={ticket}
+                onChange={(e) => setTicket(e.target.value as TicketMode)}
+              >
+                <option value="team">Same as the team page</option>
+                <option value="free">Free</option>
+                <option value="paid">Paid</option>
+              </select>
+            </label>
+            {ticket === 'paid' && (
+              <label className="text-sm">
+                Price ($)
+                <input
+                  type="number"
+                  min="1"
+                  step="0.5"
+                  className="ml-2 w-24 rounded border px-2 py-1 text-sm"
+                  data-testid={`input-game-price-${teamSlug}`}
+                  value={priceText}
+                  onChange={(e) => setPriceText(e.target.value)}
+                />
+              </label>
+            )}
+            {ticket === 'paid' && centsFrom(priceText) === null && (
+              <span role="alert" className="text-xs text-red-600" data-testid={`error-game-price-${teamSlug}`}>
+                A paid game costs at least $1.
+              </span>
+            )}
+            {ticket === 'paid' && centsFrom(priceText) !== null && (
+              <span className="text-xs text-muted-foreground">One ticket opens this game only.</span>
+            )}
+          </div>
+        ) : (
+          <p className="md:col-span-4 text-xs text-muted-foreground" data-testid={`notice-owner-only-game-price-${teamSlug}`}>
+            Only an owner can set what a game costs.
+          </p>
+        )}
         <label className="flex items-center gap-2 text-sm md:col-span-4">
           <input
             type="checkbox"
@@ -362,7 +458,7 @@ export function TeamGamesPanel({ teamPageId, teamSlug, ownerToken }: TeamGamesPa
             type="submit"
             data-testid={`btn-add-game-${teamSlug}`}
             data-loading={saving}
-            disabled={saving || (!editingId && !opponent.trim()) || !startsAt}
+            disabled={saving || (!editingId && !opponent.trim()) || !startsAt || (canSetPrice && ticket === 'paid' && centsFrom(priceText) === null)}
           >
             {saving ? 'Saving…' : editingId ? 'Save game' : 'Add game'}
           </Button>

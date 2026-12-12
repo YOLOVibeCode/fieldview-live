@@ -4,7 +4,7 @@
 
 import express, { type Router } from 'express';
 
-import { directStreamAccessUntil } from '../lib/direct-access-window';
+import { directGameAccessUntil, directStreamAccessUntil } from '../lib/direct-access-window';
 import { logger } from '../lib/logger';
 import { prisma } from '../lib/prisma';
 import { getMarketplaceConfig, verifyMarketplaceWebhookSignatures } from '../lib/marketplace';
@@ -207,7 +207,14 @@ router.post('/marketplace', (req, res, next) => {
         });
 
         let accessUntil: Date | undefined;
-        if (purchase.directStreamId) {
+        if (purchase.directStreamEventId) {
+          // A ticket for one game lasts as long as that game does.
+          const game = await prisma.directStreamEvent.findUnique({
+            where: { id: purchase.directStreamEventId },
+            select: { scheduledStartAt: true, scheduledEndAt: true },
+          });
+          if (game) accessUntil = directGameAccessUntil(new Date(), game);
+        } else if (purchase.directStreamId) {
           const stream = await prisma.directStream.findUnique({
             where: { id: purchase.directStreamId },
             select: {

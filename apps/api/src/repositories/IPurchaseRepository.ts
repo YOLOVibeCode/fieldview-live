@@ -11,6 +11,8 @@ export interface CreatePurchaseData {
   channelId?: string | null;
   eventId?: string | null;
   directStreamId?: string | null;  // 🆕 For DirectStream paywall purchases
+  /** The game this ticket is for; null = the whole team page. */
+  directStreamEventId?: string | null;
   viewerId: string;
   amountCents: number;
   currency?: string;

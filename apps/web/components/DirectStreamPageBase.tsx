@@ -155,6 +155,7 @@ export interface Bootstrap {
   title: string;
   paywallEnabled?: boolean;
   priceInCents?: number;
+  paywallScope?: 'game' | 'team';
   paywallMessage?: string | null;
   allowSavePayment?: boolean;
   /** When false, viewer cannot pay yet (coach setup incomplete). Undefined means ready. */
@@ -1340,6 +1341,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
               unlockStreamAfterPurchase(bootstrap.slug);
             }}
             priceInCents={bootstrap.priceInCents || 0}
+            paywallScope={bootstrap.paywallScope}
             paywallMessage={bootstrap.paywallMessage}
             allowSavePayment={bootstrap.allowSavePayment}
             paymentsReady={bootstrap.paymentsReady}
@@ -1663,6 +1665,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                 unlockStreamAfterPurchase(bootstrap.slug);
               }}
               priceInCents={bootstrap.priceInCents || 0}
+              paywallScope={bootstrap.paywallScope}
               paywallMessage={bootstrap.paywallMessage}
               allowSavePayment={bootstrap.allowSavePayment}
               paymentsReady={bootstrap.paymentsReady}
@@ -1700,6 +1703,9 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                     <p className="text-xl font-bold text-amber-400 mb-6">
                       ${((bootstrap.priceInCents || 0) / 100).toFixed(2)}
                     </p>
+                    {bootstrap.paywallScope === 'game' && (
+                      <p className="text-xs text-gray-400 -mt-4 mb-6" data-testid="paywall-scope-inline">This game only</p>
+                    )}
                     {bootstrap.paymentsReady === false ? (
                       <p
                         data-testid="error-payments-unavailable"
