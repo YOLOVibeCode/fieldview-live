@@ -13,18 +13,33 @@ import {
 import type { DirectStreamEventService } from './DirectStreamEventService';
 import type { OwnerDirectStreamService } from './OwnerDirectStreamService';
 
-export interface CreateOwnerGameInput {
+/** Colors for the two sides of the scoreboard (home and away, not "us" and "them"). */
+export interface OwnerGameDetails {
+  endsAt?: Date | null;
+  streamUrl?: string | null;
+  homeColor?: string | null;
+  homeAccent?: string | null;
+  awayColor?: string | null;
+  awayAccent?: string | null;
+}
+
+export interface CreateOwnerGameInput extends OwnerGameDetails {
   opponent: string;
   startsAt: Date;
   home: boolean;
   timeZone?: string;
 }
 
-export interface UpdateOwnerGameInput {
+export interface UpdateOwnerGameInput extends OwnerGameDetails {
   opponent?: string;
   startsAt?: Date;
   home?: boolean;
   title?: string;
+}
+
+/** Only the keys that were sent, so an edit never wipes what it did not mention. */
+function sent<T extends Record<string, unknown>>(values: T): Partial<T> {
+  return Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
 
 function teamName(stream: DirectStream): string {
@@ -60,14 +75,22 @@ export class OwnerGameService {
     );
     const name = teamName(stream);
     const names = gameScoreboardNames(name, input.opponent, input.home);
+    // Our side starts from the team page's colors; the coach can change either side.
+    const ours = { color: stream.scoreboardHomeColor ?? undefined, accent: stream.scoreboardHomeAccentColor ?? undefined };
     return this.events.createEvent({
       directStreamId: stream.id,
       eventSlug,
       title: gameTitle(name, input.opponent, input.home),
       scheduledStartAt: input.startsAt,
+      scheduledEndAt: input.endsAt,
+      streamUrl: input.streamUrl,
       scoreboardEnabled: true,
       scoreboardHomeTeam: names.scoreboardHomeTeam,
       scoreboardAwayTeam: names.scoreboardAwayTeam,
+      scoreboardHomeColor: input.homeColor ?? (input.home ? ours.color : undefined),
+      scoreboardHomeAccentColor: input.homeAccent ?? (input.home ? ours.accent : undefined),
+      scoreboardAwayColor: input.awayColor ?? (input.home ? undefined : ours.color),
+      scoreboardAwayAccentColor: input.awayAccent ?? (input.home ? undefined : ours.accent),
     });
   }
 
@@ -101,6 +124,16 @@ export class OwnerGameService {
       scheduledStartAt: input.startsAt,
       scoreboardHomeTeam: names.scoreboardHomeTeam,
       scoreboardAwayTeam: names.scoreboardAwayTeam,
+      ...sent({
+        scheduledEndAt: input.endsAt,
+        streamUrl: input.streamUrl,
+        scoreboardHomeColor: input.homeColor,
+        scoreboardHomeAccentColor: input.homeAccent,
+        scoreboardAwayColor: input.awayColor,
+        scoreboardAwayAccentColor: input.awayAccent,
+        // A new start time means the reminder has to go out again.
+        reminderSentAt: input.startsAt ? null : undefined,
+      }),
     });
   }
 

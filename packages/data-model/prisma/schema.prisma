@@ -709,6 +709,8 @@ model DirectStream {
   scoreboardAwayTeam  String? // Custom away team name
   scoreboardHomeColor String? // Custom home jersey color (hex)
   scoreboardAwayColor String? // Custom away jersey color (hex)
+  scoreboardHomeAccentColor String? // Home accent (hex); default for each game
+  scoreboardAwayAccentColor String? // Away accent (hex); default for each game
 
   // Welcome/announcement message (dismissible banner on first load)
   welcomeMessage String? @db.VarChar(500)
@@ -757,6 +759,7 @@ model DirectStreamEvent {
   streamUrl         String? // Override parent stream URL
   streamUrlPinnedAt DateTime? // Set when a person chose the URL (admin save, text command); the camera poller leaves pinned pages alone
   scheduledStartAt  DateTime? // Event start time
+  scheduledEndAt    DateTime? // Optional end; without it a game counts as on for 3 hours
   reminderSentAt    DateTime? // Track when reminder was sent
 
   // Lifecycle
@@ -781,6 +784,8 @@ model DirectStreamEvent {
   scoreboardAwayTeam  String?
   scoreboardHomeColor String?
   scoreboardAwayColor String?
+  scoreboardHomeAccentColor String?
+  scoreboardAwayAccentColor String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
