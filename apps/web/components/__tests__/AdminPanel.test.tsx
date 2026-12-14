@@ -187,6 +187,33 @@ describe('AdminPanel', () => {
       expect(screen.getByTestId('link-owner-portal-payments')).toHaveAttribute('href', '/owners/direct-streams');
     });
 
+    it('says on a game page that the price and paywall are for this game only', async () => {
+      (fetch as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ token: 'jwt', canEditPayments: false }) })
+        .mockResolvedValue({ ok: true });
+      render(<AdminPanel {...defaultProps} slug="tchs/game-1" parentSlug="tchs" initialSettings={paidSettings} />);
+      fireEvent.change(screen.getByTestId('admin-password-input'), { target: { value: 'correct' } });
+      fireEvent.submit(screen.getByTestId('admin-unlock-form'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('note-paywall-this-game')).toHaveTextContent('this game only');
+      });
+    });
+
+    it('does not show the game-only note on the team page', async () => {
+      (fetch as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({ token: 'jwt', canEditPayments: false }) })
+        .mockResolvedValue({ ok: true });
+      render(<AdminPanel {...defaultProps} initialSettings={paidSettings} />);
+      fireEvent.change(screen.getByTestId('admin-password-input'), { target: { value: 'correct' } });
+      fireEvent.submit(screen.getByTestId('admin-unlock-form'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('paywall-enabled-checkbox')).toBeInTheDocument();
+      });
+      expect(screen.queryByTestId('note-paywall-this-game')).not.toBeInTheDocument();
+    });
+
     it("keeps price and paywall editable after the owner's own login unlocks the panel", async () => {
       (localStorage.getItem as ReturnType<typeof vi.fn>).mockReturnValue('owner-login-token');
       (fetch as ReturnType<typeof vi.fn>)
