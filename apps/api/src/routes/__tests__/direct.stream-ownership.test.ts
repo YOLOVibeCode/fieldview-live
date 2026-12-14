@@ -17,6 +17,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import { AppError, formatErrorResponse } from '../../lib/errors';
 import { verifyToken } from '../../lib/jwt';
+import { findOwnerLogin } from '../../lib/owner-login';
 import { prisma } from '../../lib/prisma';
 import { createDirectRouter } from '../direct';
 
@@ -30,7 +31,8 @@ vi.mock('../../middleware/admin-jwt', () => ({
     req.admin = {
       slug: 'paid-stream',
       role: 'admin',
-      ...(via === 'owner' || via === 'password' ? { via } : {}),
+      ...(via === 'owner' || via === 'password' || via === 'manager' ? { via } : {}),
+      ...(via === 'owner' || via === 'manager' ? { ownerEmail: 'coach@example.com' } : {}),
     };
     next();
   },
@@ -48,6 +50,7 @@ vi.mock('../../lib/prisma', () => ({
 }));
 
 vi.mock('../../lib/jwt', () => ({ verifyToken: vi.fn() }));
+vi.mock('../../lib/owner-login', () => ({ findOwnerLogin: vi.fn() }));
 vi.mock('../../lib/viewer-jwt', () => ({ generateViewerToken: vi.fn(() => 'viewer-token') }));
 vi.mock('../../lib/ensure-game', () => ({ ensureGameForDirectStream: vi.fn(() => Promise.resolve('game-1')) }));
 
@@ -74,6 +77,11 @@ const ownerFindFirst = prisma.ownerAccount.findFirst as unknown as ReturnType<ty
 const ownerFindUnique = prisma.ownerAccount.findUnique as unknown as ReturnType<typeof vi.fn>;
 const viewerUpsert = prisma.viewerIdentity.upsert as unknown as ReturnType<typeof vi.fn>;
 const verifyOwnerToken = verifyToken as unknown as ReturnType<typeof vi.fn>;
+const lookupLogin = findOwnerLogin as unknown as ReturnType<typeof vi.fn>;
+
+function loginRecord(over: Record<string, unknown> = {}) {
+  return { id: 'u-1', ownerAccountId: 'owner-1', role: 'owner_admin', status: 'active', ...over };
+}
 
 const connectedOwner = {
   marketplaceSellerKey: 'seller-owner-1',
@@ -102,6 +110,7 @@ beforeEach(() => {
   ownerFindFirst.mockResolvedValue({ id: 'owner-1' });
   ownerFindUnique.mockResolvedValue(connectedOwner);
   viewerUpsert.mockResolvedValue({ id: 'viewer-1' });
+  lookupLogin.mockResolvedValue(loginRecord());
   dsCreate.mockResolvedValue({ id: 'should-not-exist' });
   gameCreate.mockResolvedValue({ id: 'should-not-exist' });
 });
@@ -156,7 +165,7 @@ describe('POST /api/direct/:slug/unlock-admin', () => {
   });
 
   it("marks the owner's own login as owner access, with payment control", async () => {
-    verifyOwnerToken.mockReturnValue({ ownerAccountId: 'owner-1' });
+    verifyOwnerToken.mockReturnValue({ ownerAccountId: 'owner-1', email: 'coach@example.com' });
 
     const res = await request(app())
       .post('/api/direct/paid-stream/unlock-admin')
@@ -165,8 +174,49 @@ describe('POST /api/direct/:slug/unlock-admin', () => {
 
     expect(res.status).toBe(200);
     expect((res.body as UnlockBody).canEditPayments).toBe(true);
-    const payload = jwt.verify(String((res.body as UnlockBody).token), JWT_SECRET) as { via?: string };
+    const payload = jwt.verify(String((res.body as UnlockBody).token), JWT_SECRET) as { via?: string; ownerEmail?: string };
     expect(payload.via).toBe('owner');
+    expect(payload.ownerEmail).toBe('coach@example.com');
+  });
+
+  it("opens the panel for a Manager's login, without payment control", async () => {
+    verifyOwnerToken.mockReturnValue({ ownerAccountId: 'owner-1', email: 'manager@example.com' });
+    lookupLogin.mockResolvedValue(loginRecord({ role: 'owner_manager' }));
+
+    const res = await request(app())
+      .post('/api/direct/paid-stream/unlock-admin')
+      .set('Authorization', 'Bearer manager-login-token')
+      .send({});
+
+    expect(res.status).toBe(200);
+    expect((res.body as UnlockBody).canEditPayments).toBe(false);
+    const payload = jwt.verify(String((res.body as UnlockBody).token), JWT_SECRET) as { via?: string };
+    expect(payload.via).toBe('manager');
+  });
+
+  it('does not open the panel for a removed login without the password', async () => {
+    verifyOwnerToken.mockReturnValue({ ownerAccountId: 'owner-1', email: 'gone@example.com' });
+    lookupLogin.mockResolvedValue(loginRecord({ status: 'disabled' }));
+
+    const res = await request(app())
+      .post('/api/direct/paid-stream/unlock-admin')
+      .set('Authorization', 'Bearer old-login-token')
+      .send({});
+
+    expect(res.status).toBe(400);
+    expect((res.body as UnlockBody).token).toBeUndefined();
+  });
+
+  it('does not open the panel for a login that moved to another account', async () => {
+    verifyOwnerToken.mockReturnValue({ ownerAccountId: 'owner-1', email: 'moved@example.com' });
+    lookupLogin.mockResolvedValue(loginRecord({ ownerAccountId: 'owner-2' }));
+
+    const res = await request(app())
+      .post('/api/direct/paid-stream/unlock-admin')
+      .set('Authorization', 'Bearer moved-login-token')
+      .send({});
+
+    expect(res.status).toBe(400);
   });
 });
 
@@ -247,6 +297,39 @@ describe('POST /api/direct/:slug/settings: price and paywall belong to the owner
 
     expect(res.status).toBe(200);
     expect(dsUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a price change made with a Manager's login", async () => {
+    lookupLogin.mockResolvedValue(loginRecord({ role: 'owner_manager' }));
+    const res = await request(app())
+      .post('/api/direct/paid-stream/settings')
+      .set('x-test-admin-via', 'manager')
+      .send({ priceInCents: 1000 });
+
+    expect(res.status).toBe(403);
+    expect((res.body as ErrorBody).error?.code).toBe('OWNER_LOGIN_REQUIRED');
+    expect(dsUpdate).not.toHaveBeenCalled();
+  });
+
+  it('refuses a price change from an Owner who has since been made a Manager', async () => {
+    lookupLogin.mockResolvedValue(loginRecord({ role: 'owner_manager' }));
+    const res = await request(app())
+      .post('/api/direct/paid-stream/settings')
+      .set('x-test-admin-via', 'owner')
+      .send({ priceInCents: 1000 });
+
+    expect(res.status).toBe(403);
+    expect(dsUpdate).not.toHaveBeenCalled();
+  });
+
+  it('lets a Manager save the other settings when the price is sent unchanged', async () => {
+    lookupLogin.mockResolvedValue(loginRecord({ role: 'owner_manager' }));
+    const res = await request(app())
+      .post('/api/direct/paid-stream/settings')
+      .set('x-test-admin-via', 'manager')
+      .send({ chatEnabled: false, paywallEnabled: true, priceInCents: 500 });
+
+    expect(res.status).toBe(200);
   });
 
   it('lets the owner change the price', async () => {

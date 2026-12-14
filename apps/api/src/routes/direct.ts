@@ -33,6 +33,7 @@ import {
   getOwnerPaymentsReadiness,
 } from '../lib/payments-readiness';
 import { resolvePaywall } from '../lib/paywall-state';
+import { assertOwnerMayChangePayments, ownerLoginForStream } from '../lib/owner-stream-access';
 import { checkStreamAccess, streamAccessCredentials } from '../lib/stream-entitlement';
 import { claimWatchLinkSend, emailDirectWatchLink, findActiveDirectEntitlement } from '../lib/direct-watch-link';
 import { accessLinkRateLimit } from '../middleware/rateLimit';
@@ -313,15 +314,22 @@ router.post(
         if (authHeader?.startsWith('Bearer ')) {
           const ownerToken = authHeader.substring(7);
           const payload = verifyToken(ownerToken);
-          if (payload?.ownerAccountId && payload.ownerAccountId === directStream.ownerAccountId) {
-            // Owner owns this stream: issue admin JWT without password
+          // An active login on this page's account opens the panel without the password.
+          // A removed login, or one on another account, falls through to the password.
+          const login =
+            payload?.ownerAccountId && payload.ownerAccountId === directStream.ownerAccountId
+              ? await ownerLoginForStream(payload.email, directStream.ownerAccountId)
+              : null;
+          if (login) {
             const jwtSecret = process.env.JWT_SECRET;
             if (!jwtSecret) {
               logger.error('JWT_SECRET not configured');
               throw new AppError('INTERNAL_ERROR', 'Server configuration error', 500);
             }
+            // Managers run the page; only Owners may change what viewers pay.
+            const isOwner = login.level === 'owner';
             const token = jwt.sign(
-              { slug: authSlug, role: 'admin', via: 'owner' }, // 🆕 Use parent slug in JWT
+              { slug: authSlug, role: 'admin', via: isOwner ? 'owner' : 'manager', ownerEmail: login.email },
               jwtSecret,
               { expiresIn: '1h' }
             );
@@ -354,7 +362,7 @@ router.post(
               viewerId: adminViewer.id,
               displayName: adminDisplayName,
               gameId,
-              canEditPayments: true,
+              canEditPayments: isOwner,
             });
           }
         }
@@ -493,23 +501,10 @@ router.post(
           throw new NotFoundError('Stream not found');
         }
 
-        // Price and paywall decide what viewers pay the owner, so only the owner's own
-        // login may change them. The page's admin password runs the page itself.
-        const changesPayments =
-          (body.paywallEnabled !== undefined && body.paywallEnabled !== existingStream.paywallEnabled) ||
-          (body.priceInCents !== undefined && body.priceInCents !== existingStream.priceInCents);
-        if (changesPayments && req.admin?.via !== 'owner') {
-          throw new AppError(
-            'OWNER_LOGIN_REQUIRED',
-            'Sign in to the owner portal to change the price or the paywall.',
-            403
-          );
-        }
-
         // 🆕 If this is an event, check if DirectStreamEvent exists
         let directStreamEvent = null;
         if (parts.length === 2) {
-          const [parentSlug, eventSlug] = parts;
+          const [, eventSlug] = parts;
           directStreamEvent = await prisma.directStreamEvent.findUnique({
             where: {
               directStreamId_eventSlug: {
@@ -518,10 +513,39 @@ router.post(
               },
             },
           });
-          
+
           if (!directStreamEvent) {
             throw new NotFoundError('Stream event not found');
           }
+        }
+
+        // The paywall the panel showed and sends back. On a game page that is the game's own
+        // paywall (or the team page's when the game has none), and changes go to the game.
+        const shownPaywall = directStreamEvent
+          ? (() => {
+              const resolved = resolvePaywall({ stream: existingStream, event: directStreamEvent });
+              return {
+                paywallEnabled: resolved.active,
+                priceInCents: resolved.priceInCents,
+                paywallMessage: resolved.message,
+              };
+            })()
+          : {
+              paywallEnabled: existingStream.paywallEnabled,
+              priceInCents: existingStream.priceInCents,
+              paywallMessage: existingStream.paywallMessage,
+            };
+        const paywallChanged =
+          body.paywallEnabled !== undefined && body.paywallEnabled !== shownPaywall.paywallEnabled;
+        const priceChanged =
+          body.priceInCents !== undefined && body.priceInCents !== shownPaywall.priceInCents;
+        const messageChanged =
+          body.paywallMessage !== undefined && (body.paywallMessage ?? null) !== (shownPaywall.paywallMessage ?? null);
+
+        // Price and paywall decide what viewers pay the owner, so only an Owner's own login may
+        // change them. The page's admin password and Managers run the page itself.
+        if (paywallChanged || priceChanged) {
+          await assertOwnerMayChangePayments(req.admin, existingStream.ownerAccountId);
         }
 
         // Build update data (ISP: only update provided fields)
@@ -550,6 +574,17 @@ router.post(
           if (body.scoreboardEnabled !== undefined) {
             eventUpdateData.scoreboardEnabled = body.scoreboardEnabled;
           }
+          // The game's own paywall. Only what changed is written, so saving other settings
+          // never pins the team page's price onto the game.
+          if (paywallChanged) {
+            eventUpdateData.paywallEnabled = body.paywallEnabled;
+          }
+          if (priceChanged || (paywallChanged && body.paywallEnabled && body.priceInCents !== undefined)) {
+            eventUpdateData.priceInCents = body.priceInCents;
+          }
+          if (messageChanged) {
+            eventUpdateData.paywallMessage = body.paywallMessage;
+          }
         } else {
           // Parent stream fields
           if (body.streamUrl !== undefined) {
@@ -560,15 +595,17 @@ router.post(
           }
         }
         
-        // Shared parent fields (always update parent)
-        if (body.paywallEnabled !== undefined) {
-          parentUpdateData.paywallEnabled = body.paywallEnabled;
-        }
-        if (body.priceInCents !== undefined) {
-          parentUpdateData.priceInCents = body.priceInCents;
-        }
-        if (body.paywallMessage !== undefined) {
-          parentUpdateData.paywallMessage = body.paywallMessage;
+        // The team page's paywall, only when saving from the team page itself.
+        if (!directStreamEvent) {
+          if (body.paywallEnabled !== undefined) {
+            parentUpdateData.paywallEnabled = body.paywallEnabled;
+          }
+          if (body.priceInCents !== undefined) {
+            parentUpdateData.priceInCents = body.priceInCents;
+          }
+          if (body.paywallMessage !== undefined) {
+            parentUpdateData.paywallMessage = body.paywallMessage;
+          }
         }
         if (body.allowSavePayment !== undefined) {
           parentUpdateData.allowSavePayment = body.allowSavePayment;
@@ -641,7 +678,7 @@ router.post(
           assertPaymentsReadyForPaywallChange(
             ownerPaymentsFields,
             { paywallEnabled: body.paywallEnabled, priceInCents: body.priceInCents },
-            existingStream,
+            shownPaywall,
           );
         }
 
@@ -689,13 +726,27 @@ router.post(
 
         logger.info({ slug, parentUpdates: Object.keys(parentUpdateData), eventUpdates: Object.keys(eventUpdateData) }, 'Direct stream settings updated');
 
+        // What the page now charges: the game's own paywall on a game page, else the team page's.
+        const savedPaywall = directStreamEvent
+          ? (() => {
+              const resolved = resolvePaywall({ stream: updated, event: updatedEvent ?? directStreamEvent });
+              return {
+                paywallEnabled: resolved.active,
+                priceInCents: resolved.priceInCents,
+                paywallMessage: resolved.message,
+              };
+            })()
+          : {
+              paywallEnabled: updated.paywallEnabled,
+              priceInCents: updated.priceInCents,
+              paywallMessage: updated.paywallMessage,
+            };
+
         return res.json({
           success: true,
           settings: {
             streamUrl: updatedEvent?.streamUrl ?? updated.streamUrl,
-            paywallEnabled: updated.paywallEnabled,
-            priceInCents: updated.priceInCents,
-            paywallMessage: updated.paywallMessage,
+            ...savedPaywall,
             allowSavePayment: updated.allowSavePayment,
             chatEnabled: updatedEvent?.chatEnabled ?? updated.chatEnabled,
             scoreboardEnabled: updatedEvent?.scoreboardEnabled ?? updated.scoreboardEnabled,
