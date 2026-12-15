@@ -78,6 +78,7 @@ export async function listTeamGames(db: Db, parentSlug: string, opts: ListOption
       status: true,
       paywallEnabled: true,
       priceInCents: true,
+      streamUrl: true,
       scoreboardHomeColor: true,
       scoreboardAwayColor: true,
       scoreboardHomeAccentColor: true,
@@ -127,7 +128,8 @@ export async function listTeamGames(db: Db, parentSlug: string, opts: ListOption
 
   const games = shown.map((e): ScheduleGame => {
     const paid = e.paywallEnabled ?? page.paywallEnabled;
-    const hasStream = Boolean(e.streamUrl);
+    // A game page with no link of its own plays the team page's stream.
+    const hasStream = Boolean(e.streamUrl || page.streamUrl);
     return {
       slug: e.eventSlug,
       title: e.title,

@@ -18,6 +18,7 @@ const PAGE = {
   status: 'active',
   paywallEnabled: false,
   priceInCents: 0,
+  streamUrl: null as string | null,
   scoreboardHomeColor: '#003366',
   scoreboardAwayColor: '#cc0000',
   scoreboardHomeAccentColor: '#ffcc00',
@@ -98,6 +99,16 @@ describe('listTeamGames', () => {
     const { games } = await list({ section: 'live' });
 
     expect(games[0]).toMatchObject({ hasStream: false, state: 'starting_soon' });
+  });
+
+  it("is live on the team page's stream when the game has no link of its own", async () => {
+    db.directStream.findUnique.mockResolvedValue({ ...PAGE, streamUrl: 'https://team-secret.example.com/live.m3u8' });
+    db.directStreamEvent.findMany.mockResolvedValue([event('1', -10 * MIN)]);
+
+    const { games } = await list({ section: 'live' });
+
+    expect(games[0]).toMatchObject({ hasStream: true, state: 'live' });
+    expect(JSON.stringify(games)).not.toContain('team-secret.example.com');
   });
 
   it("gives each game its link, names, colors, with the team page's as fallback", async () => {
