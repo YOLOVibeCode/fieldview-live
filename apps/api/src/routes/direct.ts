@@ -943,22 +943,24 @@ router.post(
         });
         // A ticket is for one game, so look for one for the game being bought.
         let gameId: string | null = null;
+        let gameTitle: string | null = null;
         if (paidStream && eventSlug) {
           const game = await prisma.directStreamEvent.findUnique({
             where: { directStreamId_eventSlug: { directStreamId: paidStream.id, eventSlug } },
-            select: { id: true },
+            select: { id: true, title: true },
           });
           if (!game) {
             throw new NotFoundError('Game not found');
           }
           gameId = game.id;
+          gameTitle = game.title;
         }
         const existingAccess = paidStream ? await findActiveDirectEntitlement(paidStream.id, email, gameId) : null;
         if (paidStream && existingAccess) {
           if (claimWatchLinkSend(paidStream.id, email)) {
             await emailDirectWatchLink({
               pageKey,
-              streamTitle: paidStream.title,
+              streamTitle: gameTitle || paidStream.title,
               email,
               tokenId: existingAccess.tokenId,
             });
@@ -1330,13 +1332,18 @@ router.post(
           stream && eventSlug
             ? await prisma.directStreamEvent.findUnique({
                 where: { directStreamId_eventSlug: { directStreamId: stream.id, eventSlug } },
-                select: { id: true },
+                select: { id: true, title: true },
               })
             : null;
         const entitlement = stream ? await findActiveDirectEntitlement(stream.id, email, game?.id ?? null) : null;
 
         if (stream && entitlement) {
-          await emailDirectWatchLink({ pageKey: key, streamTitle: stream.title, email, tokenId: entitlement.tokenId });
+          await emailDirectWatchLink({
+            pageKey: key,
+            streamTitle: game?.title || stream.title,
+            email,
+            tokenId: entitlement.tokenId,
+          });
         }
 
         return res.status(202).json({ sent: true });

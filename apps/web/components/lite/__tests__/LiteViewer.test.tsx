@@ -179,6 +179,29 @@ describe('LiteViewer', () => {
     expect(localStorage.getItem('fv_access_litetest')).toBeNull();
   });
 
+  it("saves a game's ticket for that game only", async () => {
+    window.history.replaceState(null, '', '/lite/litetest/game-2?access=tok-game-2');
+    localStorage.setItem('fv_access_litetest/game-1', 'tok-game-1');
+    mockApiRequest.mockResolvedValue({ ...BOOTSTRAP, paywallEnabled: true, priceInCents: 100, streamLocked: false });
+    render(<LiteViewer config={{ bootstrapUrl: '/api/direct/litetest%2Fgame-2/bootstrap', title: 'Lite Test' }} />);
+    await waitFor(() => expect(screen.getByTestId('lite-scoreboard')).toBeInTheDocument());
+    expect(localStorage.getItem('fv_access_litetest/game-2')).toBe('tok-game-2');
+    expect(localStorage.getItem('fv_access_litetest/game-1')).toBe('tok-game-1');
+    expect(localStorage.getItem('fv_access_litetest')).toBeNull();
+  });
+
+  it("keeps the team page's ticket when a game refuses it", async () => {
+    localStorage.setItem('fv_access_litetest', 'tok-team');
+    mockApiRequest.mockResolvedValue({ ...BOOTSTRAP, paywallEnabled: true, priceInCents: 100, streamLocked: true, streamUrl: null });
+    render(<LiteViewer config={{ bootstrapUrl: '/api/direct/litetest%2Fgame-2/bootstrap', title: 'Lite Test' }} />);
+    await waitFor(() => expect(screen.getByTestId('lite-paywall')).toBeInTheDocument());
+    expect(mockApiRequest).toHaveBeenCalledWith(
+      '/api/direct/litetest%2Fgame-2/bootstrap',
+      expect.objectContaining({ headers: { 'x-fieldview-access': 'tok-team' } }),
+    );
+    expect(localStorage.getItem('fv_access_litetest')).toBe('tok-team');
+  });
+
   it('sends a locked-out parent to the full game page to pay', async () => {
     mockApiRequest.mockResolvedValue({ ...BOOTSTRAP, paywallEnabled: true, priceInCents: 100, streamLocked: true, streamUrl: null });
     renderViewer();

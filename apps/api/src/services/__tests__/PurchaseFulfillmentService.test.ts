@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PurchaseFulfillmentService } from '../PurchaseFulfillmentService';
 
 vi.mock('../../lib/receipt-stream-url', () => ({
-  buildReceiptStreamUrl: vi.fn().mockResolvedValue('https://fieldview.live/direct/team?t=tok'),
+  buildReceiptLink: vi
+    .fn()
+    .mockResolvedValue({ url: 'https://fieldview.live/direct/team/game-1?access=tok', title: 'Team vs Rival' }),
 }));
 
 const split = { platformFeeCents: 25, processorFeeCents: 45, ownerNetCents: 430 };
@@ -57,6 +59,13 @@ describe('PurchaseFulfillmentService.fulfillPaidPurchase', () => {
     expect(s.ledgerService.createPurchaseLedgerEntries).toHaveBeenCalledTimes(1);
     expect(s.entitlementWriter.create).toHaveBeenCalledTimes(1);
     expect(s.receiptService.sendPurchaseReceipt).toHaveBeenCalledTimes(1);
+    // The receipt names the game and links to its page.
+    expect(s.receiptService.sendPurchaseReceipt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        streamUrl: 'https://fieldview.live/direct/team/game-1?access=tok',
+        itemTitle: 'Team vs Rival',
+      }),
+    );
     expect(out.entitlementToken).toMatch(/^[0-9a-f]{64}$/);
   });
 

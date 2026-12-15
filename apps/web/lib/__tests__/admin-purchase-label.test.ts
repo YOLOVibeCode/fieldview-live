@@ -7,6 +7,16 @@ describe('purchaseItemLabel', () => {
     expect(purchaseItemLabel({ game: null, directStream: { id: 'ds', slug: 'tchs', title: 'TCHS Varsity' } })).toBe('TCHS Varsity');
   });
 
+  it('names the game a one-game ticket was bought for', () => {
+    expect(
+      purchaseItemLabel({
+        game: null,
+        directStream: { id: 'ds', slug: 'tchs', title: 'TCHS Soccer' },
+        directStreamEvent: { id: 'ev', eventSlug: '20261220-rival', title: 'TCHS vs Rival' },
+      }),
+    ).toBe('TCHS vs Rival');
+  });
+
   it('prefers the game title', () => {
     expect(purchaseItemLabel({ game: { id: 'g', title: 'Game' } })).toBe('Game');
   });

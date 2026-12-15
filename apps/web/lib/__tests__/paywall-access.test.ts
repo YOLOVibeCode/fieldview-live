@@ -8,7 +8,7 @@ import {
   captureAccessToken,
   clearAccessToken,
   getAccessToken,
-  parentSlugFromBootstrapUrl,
+  streamKeyFromBootstrapUrl,
 } from '../paywall-access';
 
 const store = new Map<string, string>();
@@ -25,17 +25,71 @@ beforeEach(() => {
   });
 });
 
-describe('parentSlugFromBootstrapUrl', () => {
-  it('reads the parent slug from a stream bootstrap URL', () => {
-    expect(parentSlugFromBootstrapUrl('/api/direct/tchs/bootstrap')).toBe('tchs');
+describe('streamKeyFromBootstrapUrl', () => {
+  it('reads the team page from a stream bootstrap URL', () => {
+    expect(streamKeyFromBootstrapUrl('/api/direct/tchs/bootstrap')).toBe('tchs');
   });
 
-  it('reads the parent slug from an encoded event bootstrap URL', () => {
-    expect(parentSlugFromBootstrapUrl(`/api/direct/${encodeURIComponent('TCHS/soccer-jv')}/bootstrap`)).toBe('tchs');
+  it('reads the game from an encoded game bootstrap URL', () => {
+    expect(streamKeyFromBootstrapUrl(`/api/direct/${encodeURIComponent('TCHS/soccer-jv')}/bootstrap`)).toBe('tchs/soccer-jv');
   });
 
-  it('reads the parent slug from the public event bootstrap URL', () => {
-    expect(parentSlugFromBootstrapUrl('/api/public/direct/tchs/events/soccer-jv/bootstrap')).toBe('tchs');
+  it('reads the game from the public game bootstrap URL', () => {
+    expect(streamKeyFromBootstrapUrl('/api/public/direct/tchs/events/soccer-jv/bootstrap')).toBe('tchs/soccer-jv');
+  });
+
+  it('does not throw on a badly encoded address', () => {
+    expect(streamKeyFromBootstrapUrl('/api/direct/tchs%E0/bootstrap')).toBe('tchs%e0');
+  });
+
+  it('returns nothing for a URL that names no stream', () => {
+    expect(streamKeyFromBootstrapUrl('/api/other')).toBe('');
+  });
+});
+
+describe('a ticket for each game', () => {
+  const link = (path: string, token: string) => ({
+    href: `https://fieldview.live/direct/${path}?access=${token}`,
+    search: `?access=${token}`,
+  });
+
+  it('buying game 2 keeps game 1 ticket on this device', () => {
+    captureAccessToken('tchs/game-1', link('tchs/game-1', 'tok-g1'), { replaceState: vi.fn() });
+    captureAccessToken('tchs/game-2', link('tchs/game-2', 'tok-g2'), { replaceState: vi.fn() });
+
+    expect(getAccessToken('tchs/game-1')).toBe('tok-g1');
+    expect(getAccessToken('tchs/game-2')).toBe('tok-g2');
+    expect(getAccessToken('tchs')).toBeNull();
+  });
+
+  it("a game with no ticket of its own uses the team page's (a team-wide ticket)", () => {
+    store.set('fv_access_tchs', 'tok-team');
+    expect(getAccessToken('tchs/game-1')).toBe('tok-team');
+  });
+
+  it("the team page never uses a game's ticket", () => {
+    store.set('fv_access_tchs/game-1', 'tok-g1');
+    expect(getAccessToken('tchs')).toBeNull();
+  });
+
+  it("a game page that is refused keeps the team page's ticket", () => {
+    store.set('fv_access_tchs', 'tok-team');
+    clearAccessToken('tchs/game-2');
+    expect(getAccessToken('tchs')).toBe('tok-team');
+  });
+
+  it("clearing a game's ticket leaves the other games' tickets", () => {
+    store.set('fv_access_tchs/game-1', 'tok-g1');
+    store.set('fv_access_tchs/game-2', 'tok-g2');
+    clearAccessToken('tchs/game-2');
+    expect(getAccessToken('tchs/game-1')).toBe('tok-g1');
+    expect(getAccessToken('tchs/game-2')).toBeNull();
+  });
+
+  it('matches the address without regard to case or encoding', () => {
+    captureAccessToken('TCHS/Game-1', link('TCHS/Game-1', 'tok-g1'), { replaceState: vi.fn() });
+    expect(getAccessToken('tchs/game-1')).toBe('tok-g1');
+    expect(accessTokenForSlug('tchs%2Fgame-1')).toBe('tok-g1');
   });
 });
 
@@ -118,18 +172,22 @@ describe('ticket lookup for chat and scoreboard writes', () => {
   const jwtFor = (claims: object) =>
     `header.${btoa(JSON.stringify(claims)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')}.sig`;
 
-  it("finds the parent stream's ticket from a stream or event slug", () => {
-    store.set('fv_access_tchs', 'ticket-1');
-    expect(accessTokenForSlug('tchs')).toBe('ticket-1');
-    expect(accessTokenForSlug('TCHS/final')).toBe('ticket-1');
-    expect(accessTokenForSlug('tchs%2Ffinal')).toBe('ticket-1');
+  it("finds the game's ticket, or the team page's, from a stream or game slug", () => {
+    store.set('fv_access_tchs', 'ticket-team');
+    store.set('fv_access_tchs/final', 'ticket-final');
+    expect(accessTokenForSlug('tchs')).toBe('ticket-team');
+    expect(accessTokenForSlug('TCHS/final')).toBe('ticket-final');
+    expect(accessTokenForSlug('tchs%2Ffinal')).toBe('ticket-final');
+    expect(accessTokenForSlug('tchs/semi')).toBe('ticket-team');
     expect(accessTokenForSlug('other')).toBeNull();
     expect(accessTokenForSlug(null)).toBeNull();
   });
 
   it("finds the ticket for the stream a viewer token was issued for", () => {
-    store.set('fv_access_tchs', 'ticket-1');
-    expect(accessTokenForViewerToken(jwtFor({ slug: 'tchs/final', viewerId: 'v' }))).toBe('ticket-1');
+    store.set('fv_access_tchs/final', 'ticket-final');
+    store.set('fv_access_tchs', 'ticket-team');
+    expect(accessTokenForViewerToken(jwtFor({ slug: 'tchs/final', viewerId: 'v' }))).toBe('ticket-final');
+    expect(accessTokenForViewerToken(jwtFor({ slug: 'tchs/semi', viewerId: 'v' }))).toBe('ticket-team');
     expect(accessTokenForViewerToken(jwtFor({ slug: 'other' }))).toBeNull();
     expect(accessTokenForViewerToken('not-a-jwt')).toBeNull();
     expect(accessTokenForViewerToken(null)).toBeNull();

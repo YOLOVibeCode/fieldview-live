@@ -501,6 +501,21 @@ describe('one game at a time', () => {
       OR: [{ directStreamEventId: 'ev-1' }, { directStreamEventId: null }],
     });
     expect(sendEmail.mock.calls[0][0].text).toContain('/direct/paid-stream/game-1?access=tok-1');
+    expect(sendEmail.mock.calls[0][0].text).toContain('Here is your link to watch TCHS vs Rovers:');
+  });
+
+  it("'Email me my watch link' on a game page names the game and links to it", async () => {
+    dsFindUnique.mockResolvedValue(paywalledStream());
+    eventFindUnique.mockResolvedValue(game());
+    viewerFindMany.mockResolvedValue([{ id: 'viewer-1' }]);
+    entFindFirst.mockResolvedValue({ tokenId: 'tok-1' });
+
+    const res = await request(app()).post('/api/direct/paid-stream/game-1/access-link').send({ email: 'b@example.com' });
+
+    expect(res.status).toBe(202);
+    const text = sendEmail.mock.calls[0][0].text as string;
+    expect(text).toContain('Here is your link to watch TCHS vs Rovers:');
+    expect(text).toContain('/direct/paid-stream/game-1?access=tok-1');
   });
 
   it('checkout for a game that does not exist is a 404, not a charge', async () => {
