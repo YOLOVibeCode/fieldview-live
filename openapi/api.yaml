@@ -53,6 +53,10 @@ paths:
     $ref: './paths/public.yaml#/paths/~1public~1watch~1{token}~1telemetry'
   /public/watch/{token}/sessions/{sessionId}/end:
     $ref: './paths/public.yaml#/paths/~1public~1watch~1{token}~1sessions~1{sessionId}~1end'
+  /auth/magic-link/request:
+    $ref: './paths/owners.yaml#/paths/~1auth~1magic-link~1request'
+  /auth/magic-link/consume:
+    $ref: './paths/owners.yaml#/paths/~1auth~1magic-link~1consume'
   /owners/me:
     $ref: './paths/owners.yaml#/paths/~1owners~1me'
   /owners/me/games:
