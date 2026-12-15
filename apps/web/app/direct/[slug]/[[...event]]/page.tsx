@@ -8,10 +8,11 @@
  * Example: /direct/tchs (parent) or /direct/tchs/soccer-20260109-varsity (event)
  */
 
-import { DirectStreamPageBase, type DirectStreamPageConfig } from '@/components/DirectStreamPageBase';
 import { notFound, redirect } from 'next/navigation';
 import { Suspense } from 'react';
 
+import { DirectStreamPageBase, type DirectStreamPageConfig } from '@/components/DirectStreamPageBase';
+import { TeamScheduleLink } from '@/components/v2/schedule/ScheduleSlot';
 import { TeamSchedule } from '@/components/v2/schedule/TeamSchedule';
 
 interface DirectStreamEventPageProps {
@@ -93,11 +94,7 @@ export default function DirectStreamEventPage({ params }: DirectStreamEventPageP
 
   return (
     <DirectStreamPageBase config={config}>
-      <p className="px-4 py-2 text-sm">
-        <a href={`/direct/${slug}?all=1`} data-testid="link-team-schedule" className="text-primary underline">
-          All {slug.toUpperCase()} games
-        </a>
-      </p>
+      <TeamScheduleLink parentSlug={slug} />
     </DirectStreamPageBase>
   );
 }
