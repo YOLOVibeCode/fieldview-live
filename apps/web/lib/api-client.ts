@@ -522,6 +522,8 @@ export interface AdminPurchaseListItem {
   event?: { id: string; canonicalPath?: string } | null;
   /** Paid games: the DirectStream the parent bought access to. */
   directStream?: { id: string; slug: string; title: string } | null;
+  /** The game a one-game ticket was bought for. */
+  directStreamEvent?: { id: string; eventSlug: string; title: string } | null;
 }
 
 export interface AdminPurchasesListResponse {

@@ -7,7 +7,7 @@ import crypto from 'crypto';
 import type { Purchase } from '@prisma/client';
 
 import { logger } from '../lib/logger';
-import { buildReceiptStreamUrl } from '../lib/receipt-stream-url';
+import { buildReceiptLink } from '../lib/receipt-stream-url';
 import type { IEntitlementReader, IEntitlementWriter } from '../repositories/IEntitlementRepository';
 import type { ILedgerReader } from '../repositories/ILedgerRepository';
 import type { IPurchaseWriter } from '../repositories/IPurchaseRepository';
@@ -98,13 +98,14 @@ export class PurchaseFulfillmentService {
     // the retry would find the entitlement and never send the receipt anyway.
     if (viewerEmail) {
       try {
-        const streamUrl = await buildReceiptStreamUrl(purchase, entitlement.tokenId);
+        const link = await buildReceiptLink(purchase, entitlement.tokenId);
         await this.receiptService.sendPurchaseReceipt({
           to: viewerEmail,
           purchaseId,
           amountCents: purchase.amountCents,
           currency: purchase.currency || 'USD',
-          streamUrl,
+          streamUrl: link.url,
+          itemTitle: link.title,
         });
       } catch (receiptError) {
         logger.error({ receiptError, purchaseId }, 'Purchase receipt email failed; the parent can use "Email me my watch link"');

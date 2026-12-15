@@ -13,6 +13,8 @@ export interface PurchaseReceiptInput {
   amountCents: number;
   currency: string;
   streamUrl: string | null;
+  /** What was bought (the game, or the team page), when known. */
+  itemTitle?: string;
 }
 
 export class ReceiptService {
@@ -35,6 +37,7 @@ export class ReceiptService {
     const text = [
       `Thanks for your purchase!`,
       ``,
+      ...(input.itemTitle ? [`For: ${input.itemTitle}`] : []),
       `Amount: ${amount}`,
       `Purchase ID: ${input.purchaseId}`,
       ``,

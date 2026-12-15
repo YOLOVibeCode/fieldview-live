@@ -9,6 +9,7 @@ import { BadRequestError, NotFoundError } from '../lib/errors';
 import { logger } from '../lib/logger';
 import { getMarketplaceConfig, resolveSellerKey } from '../lib/marketplace';
 import { prisma } from '../lib/prisma';
+import { loadDirectPurchaseItem } from '../lib/purchase-item';
 import { buildReceiptStreamUrl } from '../lib/receipt-stream-url';
 import { validateRequest } from '../middleware/validation';
 import { EntitlementRepository } from '../repositories/implementations/EntitlementRepository';
@@ -47,20 +48,16 @@ export function setMarketplaceStorePaymentsService(service: MarketplaceStoreServ
   storeServiceInstance = service;
 }
 
-/** What the viewer sees they pay for on the store's hosted page: the stream or game. */
+/** What the viewer sees they pay for on the store's hosted page: the game, or the team page. */
 async function describePurchase(purchase: {
   id: string;
   directStreamId?: string | null;
+  directStreamEventId?: string | null;
   gameId?: string | null;
 }): Promise<string | undefined> {
   try {
-    if (purchase.directStreamId) {
-      const stream = await prisma.directStream.findUnique({
-        where: { id: purchase.directStreamId },
-        select: { title: true },
-      });
-      if (stream?.title) return stream.title;
-    }
+    const item = await loadDirectPurchaseItem(purchase);
+    if (item) return item.title;
     if (purchase.gameId) {
       const game = await prisma.game.findUnique({ where: { id: purchase.gameId }, select: { title: true } });
       if (game?.title) return game.title;

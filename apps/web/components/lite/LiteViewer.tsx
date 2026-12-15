@@ -20,7 +20,7 @@ import {
   accessHeaders,
   captureAccessToken,
   clearAccessToken,
-  parentSlugFromBootstrapUrl,
+  streamKeyFromBootstrapUrl,
 } from '@/lib/paywall-access';
 import { useViewportFullscreen } from '@/hooks/useViewportFullscreen';
 import { LiteVideoPlayer, type LiteStreamStatus } from './LiteVideoPlayer';
@@ -74,13 +74,13 @@ export function LiteViewer({ config }: { config: LiteViewerConfig }) {
     let cancelled = false;
     // Proof of payment from the watch link (?access=) or an earlier visit. The
     // server decides: without a token it accepts, the stream URL comes back null.
-    const parentSlug = parentSlugFromBootstrapUrl(config.bootstrapUrl);
-    const accessToken = captureAccessToken(parentSlug);
+    const streamKey = streamKeyFromBootstrapUrl(config.bootstrapUrl);
+    const accessToken = captureAccessToken(streamKey);
     apiRequest<LiteBootstrap>(config.bootstrapUrl, { retries: 1, headers: accessHeaders(accessToken) })
       .then((data) => {
         if (cancelled) return;
         if (accessToken && data.paywallEnabled && data.streamLocked !== false) {
-          clearAccessToken(parentSlug); // refunded or revoked
+          clearAccessToken(streamKey); // refunded, revoked, or for another game
         }
         setBootstrap(data);
       })
