@@ -37,6 +37,7 @@ import { createOwnersDirectStreamEventsRouter } from './routes/owners.direct-str
 import { createOwnersLedgerRouter } from './routes/owners.ledger';
 import { createOwnersPaymentsRouter } from './routes/owners.payments';
 import { createOwnersTeamRouter } from './routes/owners.team';
+import { createOwnersSeasonPassRouter } from './routes/owners.season-pass';
 import { createOwnersCameraSourcesRouter } from './routes/owners.camera-sources';
 import { createPublicRouter } from './routes/public.checkout';
 import { createPublicSmsOptInRouter } from './routes/public.sms-opt-in';
@@ -151,6 +152,7 @@ app.use('/api/owners', createOwnersTextCommandsRouter());
 app.use('/api/owners', createOwnersLedgerRouter());
 app.use('/api/owners', createOwnersPaymentsRouter());
 app.use('/api/owners', createOwnersTeamRouter());
+app.use('/api/owners', createOwnersSeasonPassRouter());
 app.use('/api/public', createPublicPlatformFeeRouter());
 app.use('/api/public', createPublicRouter());
 app.use('/api/public', createPublicSubscriptionsRouter());

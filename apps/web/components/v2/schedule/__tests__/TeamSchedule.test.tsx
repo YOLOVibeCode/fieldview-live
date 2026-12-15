@@ -43,15 +43,22 @@ function game(slug: string, over: Record<string, unknown> = {}) {
   };
 }
 
-type Pages = { live?: object[]; upcoming?: object[]; past?: object[]; pastCursor?: string | null; pastNext?: object[] };
+type Pages = {
+  live?: object[];
+  upcoming?: object[];
+  past?: object[];
+  pastCursor?: string | null;
+  pastNext?: object[];
+  seasonPass?: object | null;
+};
 
 /** Answers each section of the schedule. */
-function schedule({ live = [], upcoming = [], past = [], pastCursor = null, pastNext = [] }: Pages) {
+function schedule({ live = [], upcoming = [], past = [], pastCursor = null, pastNext = [], seasonPass = null }: Pages) {
   api.mockImplementation((path: string) => {
     const url = new URL(path, 'http://x');
     const section = url.searchParams.get('section');
-    if (section === 'live') return Promise.resolve({ games: live, nextCursor: null });
-    if (section === 'upcoming') return Promise.resolve({ games: upcoming, nextCursor: null });
+    if (section === 'live') return Promise.resolve({ games: live, nextCursor: null, seasonPass });
+    if (section === 'upcoming') return Promise.resolve({ games: upcoming, nextCursor: null, seasonPass });
     if (url.searchParams.get('cursor')) return Promise.resolve({ games: pastNext, nextCursor: null });
     return Promise.resolve({ games: past, nextCursor: pastCursor });
   });
@@ -75,6 +82,28 @@ describe('TeamSchedule', () => {
     await show();
 
     expect(screen.queryByTestId('schedule-tchs')).not.toBeInTheDocument();
+  });
+
+  it('sells the season pass from the team page', async () => {
+    schedule({
+      upcoming: [game('rovers')],
+      seasonPass: { priceInCents: 5000, startsAt: null, endsAt: '2027-03-01T18:00:00.000Z', label: '2026–27 Soccer' },
+    });
+    await show();
+
+    const card = screen.getByTestId('card-season-pass');
+    expect(card).toHaveTextContent('Season pass');
+    expect(card).toHaveTextContent('$50.00');
+    expect(card).toHaveTextContent('Mar 1');
+    fireEvent.click(screen.getByTestId('btn-buy-season-pass'));
+    expect(screen.getByTestId('paywall-season-note')).toHaveTextContent('$50.00');
+    expect(screen.queryByTestId('choice-ticket')).not.toBeInTheDocument();
+  });
+
+  it('shows no season pass card when none is sold', async () => {
+    schedule({ upcoming: [game('rovers')] });
+    await show();
+    expect(screen.queryByTestId('card-season-pass')).not.toBeInTheDocument();
   });
 
   it('highlights the next game when nothing is on, with the rest after it in order', async () => {

@@ -5,6 +5,7 @@
 import express, { type Router } from 'express';
 
 import { directGameAccessUntil, directStreamAccessUntil } from '../lib/direct-access-window';
+import { seasonPassAccessUntil } from '../lib/season-pass';
 import { logger } from '../lib/logger';
 import { prisma } from '../lib/prisma';
 import { getMarketplaceConfig, verifyMarketplaceWebhookSignatures } from '../lib/marketplace';
@@ -207,7 +208,14 @@ router.post('/marketplace', (req, res, next) => {
         });
 
         let accessUntil: Date | undefined;
-        if (purchase.directStreamEventId) {
+        if (purchase.seasonPass && purchase.directStreamId) {
+          // A season pass opens every game until the season ends.
+          const stream = await prisma.directStream.findUnique({
+            where: { id: purchase.directStreamId },
+            select: { seasonEndsAt: true },
+          });
+          if (stream?.seasonEndsAt) accessUntil = seasonPassAccessUntil(stream.seasonEndsAt);
+        } else if (purchase.directStreamEventId) {
           // A ticket for one game lasts as long as that game does.
           const game = await prisma.directStreamEvent.findUnique({
             where: { id: purchase.directStreamEventId },

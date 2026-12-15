@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 
 import { DirectStreamLink } from '@/components/DirectStreamLink';
+import { SeasonPassPanel } from '@/components/SeasonPassPanel';
 import { TeamGamesPanel } from '@/components/TeamGamesPanel';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -479,6 +480,14 @@ export default function OwnerDirectStreamsPage() {
                           <tr data-testid={`row-team-games-${s.slug}`}>
                             <td colSpan={6} className="px-3 py-3 border-t bg-background" onClick={(e) => e.stopPropagation()}>
                               <TeamGamesPanel teamPageId={s.id} teamSlug={s.slug} ownerToken={ownerToken} canSetPrice={ownerLevel === 'owner'} />
+                              <div className="mt-4 border-t pt-3">
+                                <SeasonPassPanel
+                                  teamPageId={s.id}
+                                  teamSlug={s.slug}
+                                  ownerToken={ownerToken}
+                                  canEdit={ownerLevel === 'owner'}
+                                />
+                              </div>
                             </td>
                           </tr>
                         )}

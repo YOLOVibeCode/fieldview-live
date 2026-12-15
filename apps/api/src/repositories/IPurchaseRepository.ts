@@ -13,6 +13,10 @@ export interface CreatePurchaseData {
   directStreamId?: string | null;  // 🆕 For DirectStream paywall purchases
   /** The game this ticket is for; null = the whole team page. */
   directStreamEventId?: string | null;
+  /** A season pass: opens every game of the team page until the season ends. */
+  seasonPass?: boolean;
+  /** Game tickets already bought, taken off a season pass's price. */
+  seasonCreditCents?: number;
   viewerId: string;
   amountCents: number;
   currency?: string;
