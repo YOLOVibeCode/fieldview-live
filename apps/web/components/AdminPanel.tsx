@@ -940,6 +940,11 @@ export function AdminPanel({ slug, parentSlug, initialSettings, onAuthSuccess }:
                 Enable Paywall
               </label>
               <p className="text-xs text-muted-foreground">Require payment to access stream</p>
+              {parentSlug && (
+                <p className="text-xs text-muted-foreground" data-testid="note-paywall-this-game">
+                  The price and paywall here are for this game only.
+                </p>
+              )}
             </div>
             <input
               id="paywall-enabled"
@@ -956,11 +961,11 @@ export function AdminPanel({ slug, parentSlug, initialSettings, onAuthSuccess }:
 
           {!canEditPayments && (
             <p className="text-xs text-muted-foreground" data-testid="note-payments-owner-only">
-              The account owner sets the price and the paywall.{' '}
+              Only an owner of this account sets the price and the paywall, from the{' '}
               <a href="/owners/direct-streams" className="text-primary underline" data-testid="link-owner-portal-payments">
-                Sign in to the owner portal
-              </a>{' '}
-              to change them.
+                owner portal
+              </a>
+              .
             </p>
           )}
 

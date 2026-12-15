@@ -32,6 +32,8 @@ function ResetPasswordContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const token = searchParams.get('token');
+  // The email to someone invited to help run a team account links here with invite=1.
+  const isInvite = searchParams.get('invite') === '1';
 
   const [verifyState, setVerifyState] = useState<'idle' | 'verifying' | 'valid' | 'invalid'>('idle');
   const [submitState, setSubmitState] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
@@ -104,7 +106,7 @@ function ResetPasswordContent() {
       
       // Back to the coach sign-in after 2 seconds (only coach logins reset by email).
       setTimeout(() => {
-        router.push('/owners/login?reset=success');
+        router.push(isInvite ? '/owners/login?invited=1' : '/owners/login?reset=success');
       }, 2000);
     } catch (error) {
       setSubmitState('error');
@@ -142,11 +144,13 @@ function ResetPasswordContent() {
               FieldView.Live
             </h1>
           </Link>
-          <h2 className="text-2xl font-semibold text-slate-100 mb-2">
-            Set New Password
+          <h2 className="text-2xl font-semibold text-slate-100 mb-2" data-testid="heading-reset">
+            {isInvite ? 'Set Your Password' : 'Set New Password'}
           </h2>
-          <p className="text-slate-400">
-            Choose a strong password for your account
+          <p className="text-slate-400" data-testid="subheading-reset">
+            {isInvite
+              ? 'Choose a password to accept your invitation'
+              : 'Choose a strong password for your account'}
           </p>
         </div>
 
@@ -184,7 +188,9 @@ function ResetPasswordContent() {
               <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-green-500/10 mb-4">
                 <span className="text-3xl">✓</span>
               </div>
-              <h3 className="text-xl font-semibold text-slate-100 mb-2">Password Reset Successful!</h3>
+              <h3 className="text-xl font-semibold text-slate-100 mb-2">
+                {isInvite ? 'Password set. Welcome aboard!' : 'Password Reset Successful!'}
+              </h3>
               <p className="text-slate-400">Redirecting you to login...</p>
             </div>
           </div>

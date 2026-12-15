@@ -198,6 +198,32 @@ export interface AdminOwnerFee {
   effectiveBps: number;
 }
 
+export type OwnerLevel = 'owner' | 'manager';
+
+export interface OwnerTeamMember {
+  id: string;
+  email: string;
+  role: string;
+  level: OwnerLevel;
+  /** invited = has not set a password yet. */
+  status: 'active' | 'invited';
+  createdAt: string;
+  lastLoginAt: string | null;
+  /** True for the login asking. */
+  isYou: boolean;
+}
+
+export interface OwnerTeamResponse {
+  you: { id: string; email: string; role: string; level: OwnerLevel };
+  members: OwnerTeamMember[];
+}
+
+export interface OwnerTeamInviteResult {
+  member: OwnerTeamMember;
+  /** False when the login was created but the email could not be sent. */
+  emailSent: boolean;
+}
+
 export interface OwnerPaymentsStatus {
   /** FieldView's fee on this coach's sales, in basis points (500 = 5%). */
   platformFeeBps?: number;
@@ -238,6 +264,36 @@ export interface OwnerGameSummary {
   status: string;
   scoreboardHomeTeam: string | null;
   scoreboardAwayTeam: string | null;
+  scheduledEndAt?: string | null;
+  streamUrl?: string | null;
+  scoreboardHomeColor?: string | null;
+  scoreboardHomeAccentColor?: string | null;
+  scoreboardAwayColor?: string | null;
+  scoreboardAwayAccentColor?: string | null;
+  /** null = follows the team page. */
+  paywallEnabled?: boolean | null;
+  priceInCents?: number | null;
+  paywallMessage?: string | null;
+}
+
+/** What the coach form can send for a game; on an edit, only what changed. */
+export interface OwnerGameInput {
+  opponent?: string;
+  startsAt?: string;
+  /** null clears the end time. */
+  endsAt?: string | null;
+  home?: boolean;
+  timeZone?: string;
+  /** null clears the stream link. */
+  streamUrl?: string | null;
+  homeColor?: string | null;
+  homeAccent?: string | null;
+  awayColor?: string | null;
+  awayAccent?: string | null;
+  /** Owners only. null = follow the team page. */
+  paywallEnabled?: boolean | null;
+  priceInCents?: number | null;
+  paywallMessage?: string | null;
 }
 
 export interface OwnerDirectStreamSummary {
@@ -466,6 +522,8 @@ export interface AdminPurchaseListItem {
   event?: { id: string; canonicalPath?: string } | null;
   /** Paid games: the DirectStream the parent bought access to. */
   directStream?: { id: string; slug: string; title: string } | null;
+  /** The game a one-game ticket was bought for. */
+  directStreamEvent?: { id: string; eventSlug: string; title: string } | null;
 }
 
 export interface AdminPurchasesListResponse {
@@ -974,6 +1032,50 @@ export const apiClient = {
     });
   },
 
+  /** Who is on the account, and who is asking. Any signed-in login can read it. */
+  async ownerTeam(ownerToken: string): Promise<OwnerTeamResponse> {
+    return apiRequest<OwnerTeamResponse>(`/api/owners/me/team`, {
+      headers: { ...withBearerToken(ownerToken) },
+    });
+  },
+
+  async ownerTeamInvite(
+    ownerToken: string,
+    body: { email: string; level: OwnerLevel }
+  ): Promise<OwnerTeamInviteResult> {
+    return apiRequest<OwnerTeamInviteResult>(`/api/owners/me/team/invite`, {
+      method: 'POST',
+      headers: { ...withBearerToken(ownerToken) },
+      body: JSON.stringify(body),
+    });
+  },
+
+  async ownerTeamResend(ownerToken: string, userId: string): Promise<{ emailSent: boolean }> {
+    return apiRequest<{ emailSent: boolean }>(`/api/owners/me/team/${encodeURIComponent(userId)}/resend`, {
+      method: 'POST',
+      headers: { ...withBearerToken(ownerToken) },
+    });
+  },
+
+  async ownerTeamChangeLevel(
+    ownerToken: string,
+    userId: string,
+    level: OwnerLevel
+  ): Promise<{ member: OwnerTeamMember }> {
+    return apiRequest<{ member: OwnerTeamMember }>(`/api/owners/me/team/${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      headers: { ...withBearerToken(ownerToken) },
+      body: JSON.stringify({ level }),
+    });
+  },
+
+  async ownerTeamRemove(ownerToken: string, userId: string): Promise<{ removed: boolean }> {
+    return apiRequest<{ removed: boolean }>(`/api/owners/me/team/${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
+      headers: { ...withBearerToken(ownerToken) },
+    });
+  },
+
   async ownerLedger(ownerToken: string): Promise<OwnerLedgerResponse> {
     return apiRequest<OwnerLedgerResponse>(`/api/owners/me/ledger`, {
       headers: { ...withBearerToken(ownerToken) },
@@ -994,7 +1096,7 @@ export const apiClient = {
   async createOwnerTeamGame(
     ownerToken: string,
     teamPageId: string,
-    body: { opponent: string; startsAt: string; home: boolean; timeZone?: string }
+    body: OwnerGameInput & { opponent: string; startsAt: string; home: boolean }
   ): Promise<{ game: OwnerGameSummary }> {
     return apiRequest<{ game: OwnerGameSummary }>(
       `/api/owners/direct-streams/${encodeURIComponent(teamPageId)}/games`,
@@ -1003,6 +1105,34 @@ export const apiClient = {
         headers: { ...withBearerToken(ownerToken) },
         body: JSON.stringify(body),
       }
+    );
+  },
+
+  async updateOwnerTeamGame(
+    ownerToken: string,
+    teamPageId: string,
+    gameId: string,
+    body: OwnerGameInput
+  ): Promise<{ game: OwnerGameSummary }> {
+    return apiRequest<{ game: OwnerGameSummary }>(
+      `/api/owners/direct-streams/${encodeURIComponent(teamPageId)}/games/${encodeURIComponent(gameId)}`,
+      {
+        method: 'PATCH',
+        headers: { ...withBearerToken(ownerToken) },
+        body: JSON.stringify(body),
+      }
+    );
+  },
+
+  /** Takes a game off the schedule (it is archived, not deleted). */
+  async cancelOwnerTeamGame(
+    ownerToken: string,
+    teamPageId: string,
+    gameId: string
+  ): Promise<{ game: OwnerGameSummary }> {
+    return apiRequest<{ game: OwnerGameSummary }>(
+      `/api/owners/direct-streams/${encodeURIComponent(teamPageId)}/games/${encodeURIComponent(gameId)}/archive`,
+      { method: 'POST', headers: { ...withBearerToken(ownerToken) } }
     );
   },
 

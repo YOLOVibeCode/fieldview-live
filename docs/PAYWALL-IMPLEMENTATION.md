@@ -4,6 +4,14 @@ How to build [PAYWALL-PLAN.md](PAYWALL-PLAN.md), Stages 2–5, as six PRs. Each 
 files to change, the tests to write first, and when it's done. File references are to `develop` once
 #257 and #258 are merged; line numbers drift, so search by function name.
 
+**Status (2026-12-12).**
+- The platform fee is **5%** on every environment, not the 10% written below. Read it from `PLATFORM_FEE_BPS`.
+- The **game scope** of PR-D is built. A game can be free or paid, with its own price, and one ticket opens one game.
+  The rule lives in `api/lib/paywall-state.ts` (`resolvePaywall`, game first, then the team page).
+  `Purchase.directStreamEventId` is null for a team-wide ticket, and those older tickets still open every game until they expire.
+  Only Owners may set a game's price; Managers are refused (`forbidManagerMoneyFields`).
+- Not built yet: the **season pass**, and `POST /:slug/settings` writing paywall fields to the game from a game page.
+
 Prefixes: `api/` = `apps/api/src/`, `web/` = `apps/web/`, `dm/` = `packages/data-model/`.
 
 ---

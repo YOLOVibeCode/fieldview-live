@@ -91,3 +91,44 @@ describe('streamAccessCredentials', () => {
     expect(creds).toEqual({ accessToken: null, adminToken: null });
   });
 });
+
+describe('checkStreamAccess for one game', () => {
+  const game = { id: 'game-1' };
+  const bought = (directStreamEventId: string | null) =>
+    entitlement({ purchase: { directStreamId: 'ds-1', directStreamEventId } });
+
+  it('lets a ticket for a game open that game', async () => {
+    entFindUnique.mockResolvedValue(bought('game-1'));
+    await expect(checkStreamAccess(stream, { accessToken: 't' }, game)).resolves.toMatchObject({ granted: true });
+  });
+
+  it('refuses a ticket for another game', async () => {
+    entFindUnique.mockResolvedValue(bought('game-2'));
+    await expect(checkStreamAccess(stream, { accessToken: 't' }, game)).resolves.toEqual({
+      granted: false,
+      reason: 'invalid_token',
+    });
+  });
+
+  it('keeps an older team-wide ticket good for every game', async () => {
+    entFindUnique.mockResolvedValue(bought(null));
+    await expect(checkStreamAccess(stream, { accessToken: 't' }, game)).resolves.toMatchObject({ granted: true });
+  });
+
+  it('does not let a game ticket open the team page itself', async () => {
+    entFindUnique.mockResolvedValue(bought('game-1'));
+    await expect(checkStreamAccess(stream, { accessToken: 't' })).resolves.toMatchObject({ granted: false });
+  });
+
+  it('still opens the team page with a team-wide ticket', async () => {
+    entFindUnique.mockResolvedValue(bought(null));
+    await expect(checkStreamAccess(stream, { accessToken: 't' })).resolves.toMatchObject({ granted: true });
+  });
+
+  it('asks the database for the purchase game', async () => {
+    entFindUnique.mockResolvedValue(bought('game-1'));
+    await checkStreamAccess(stream, { accessToken: 't' }, game);
+    expect(entFindUnique.mock.calls[0][0].select.purchase.select).toMatchObject({ directStreamEventId: true });
+  });
+});
+

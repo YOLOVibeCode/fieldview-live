@@ -140,6 +140,12 @@ export class OwnerAuthService implements IOwnerAuthReader, IOwnerAuthWriter {
       throw new UnauthorizedError('Invalid email or password');
     }
 
+    // A removed co-owner, or one invited who has not set a password yet, cannot sign in.
+    // Same message as a wrong password, so it reveals nothing.
+    if (user.status !== 'active') {
+      throw new UnauthorizedError('Invalid email or password');
+    }
+
     // Generate token
     const token = generateToken({
       ownerAccountId: user.ownerAccountId,

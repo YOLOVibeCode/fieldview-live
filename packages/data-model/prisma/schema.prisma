@@ -197,6 +197,7 @@ model Purchase {
   channelId                 String? @db.Uuid // Added for watch-link purchases
   eventId                   String? @db.Uuid // Added for event-scoped purchases
   directStreamId            String? @db.Uuid // 🆕 For DirectStream paywall purchases
+  directStreamEventId       String? @db.Uuid // Set when bought for one game; null = the whole team page (older purchases)
   viewerId                  String  @db.Uuid
   amountCents               Int
   currency                  String  @default("USD")
@@ -237,6 +238,7 @@ model Purchase {
   channel         WatchChannel?    @relation(fields: [channelId], references: [id])
   event           Event?           @relation(fields: [eventId], references: [id])
   directStream    DirectStream?    @relation(fields: [directStreamId], references: [id]) // 🆕
+  directStreamEvent DirectStreamEvent? @relation(fields: [directStreamEventId], references: [id], onDelete: SetNull)
   viewer          ViewerIdentity   @relation(fields: [viewerId], references: [id])
   couponCode      CouponCode?      @relation(fields: [couponCodeId], references: [id])
   entitlement     Entitlement?
@@ -247,6 +249,7 @@ model Purchase {
   @@index([channelId])
   @@index([eventId])
   @@index([directStreamId]) // 🆕
+  @@index([directStreamEventId])
   @@index([viewerId])
   @@index([status])
   @@index([recipientOwnerAccountId])
@@ -709,6 +712,8 @@ model DirectStream {
   scoreboardAwayTeam  String? // Custom away team name
   scoreboardHomeColor String? // Custom home jersey color (hex)
   scoreboardAwayColor String? // Custom away jersey color (hex)
+  scoreboardHomeAccentColor String? // Home accent (hex); default for each game
+  scoreboardAwayAccentColor String? // Away accent (hex); default for each game
 
   // Welcome/announcement message (dismissible banner on first load)
   welcomeMessage String? @db.VarChar(500)
@@ -757,6 +762,7 @@ model DirectStreamEvent {
   streamUrl         String? // Override parent stream URL
   streamUrlPinnedAt DateTime? // Set when a person chose the URL (admin save, text command); the camera poller leaves pinned pages alone
   scheduledStartAt  DateTime? // Event start time
+  scheduledEndAt    DateTime? // Optional end; without it a game counts as on for 3 hours
   reminderSentAt    DateTime? // Track when reminder was sent
 
   // Lifecycle
@@ -781,6 +787,8 @@ model DirectStreamEvent {
   scoreboardAwayTeam  String?
   scoreboardHomeColor String?
   scoreboardAwayColor String?
+  scoreboardHomeAccentColor String?
+  scoreboardAwayAccentColor String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -789,6 +797,7 @@ model DirectStreamEvent {
   scoreboard         GameScoreboard?
   registrations      DirectStreamRegistration[]
   verificationTokens EmailVerificationToken[]
+  purchases          Purchase[]
 
   @@unique([directStreamId, eventSlug]) // Ensure unique eventSlug per parent
   @@index([directStreamId])

@@ -79,6 +79,15 @@ test.describe('Superadmin Direct Streams Console', () => {
     await page.getByTestId('btn-create-stream').click();
     await expect(page.getByTestId('drawer-create-stream')).toBeVisible();
 
+    // A team page must be given to an owner account that has an owner
+    const ownerSelect = page.getByTestId('dropdown-owner-account');
+    const firstAccountId = await ownerSelect
+      .locator('option:not([disabled]):not([value=""])')
+      .first()
+      .getAttribute('value');
+    expect(firstAccountId).toBeTruthy();
+    await ownerSelect.selectOption(firstAccountId as string);
+
     const slug = uniqueSlug('e2e-test-');
     await page.getByTestId('input-slug').fill(slug);
     await page.getByTestId('input-title').fill(`E2E Test Stream ${slug}`);
@@ -109,6 +118,7 @@ test.describe('Superadmin Direct Streams Console', () => {
 
     // Validation errors should appear
     await expect(page.getByTestId('error-slug')).toBeVisible({ timeout: 3000 });
+    await expect(page.getByTestId('error-owner-account')).toBeVisible();
 
     // Enter invalid slug (uppercase)
     await page.getByTestId('input-slug').fill('BAD SLUG!');

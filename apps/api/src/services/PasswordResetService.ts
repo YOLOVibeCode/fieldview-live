@@ -205,6 +205,12 @@ export class PasswordResetService implements IPasswordResetService {
 
       // Update password based on user type
       if (userType === 'owner_user') {
+        // Setting a password from an invite link is how an invited co-owner becomes active.
+        // A removed (disabled) login stays removed.
+        const current = await this.prisma.ownerUser.findUnique({
+          where: { id: userId },
+          select: { status: true },
+        });
         await this.prisma.ownerUser.update({
           where: { id: userId },
           data: {
@@ -213,6 +219,7 @@ export class PasswordResetService implements IPasswordResetService {
             passwordResetCount: {
               increment: 1,
             },
+            ...(current?.status === 'invited' && { status: 'active' }),
           },
         });
       } else if (userType === 'admin_account') {

@@ -10,9 +10,15 @@ vi.mock('../../middleware/admin-jwt', () => ({
   // The owner's own login: only owner access may change price or paywall, and
   // this guard is about whether that owner can take payments.
   validateAdminToken: (req: Request, _res: Response, next: NextFunction) => {
-    req.admin = { slug: 'paid-stream', role: 'admin', via: 'owner' };
+    req.admin = { slug: 'paid-stream', role: 'admin', via: 'owner', ownerEmail: 'coach@example.com' };
     next();
   },
+}));
+
+vi.mock('../../lib/owner-login', () => ({
+  findOwnerLogin: vi.fn(() =>
+    Promise.resolve({ id: 'u-1', ownerAccountId: 'owner-1', role: 'owner_admin', status: 'active' })
+  ),
 }));
 
 vi.mock('../../lib/prisma', () => ({

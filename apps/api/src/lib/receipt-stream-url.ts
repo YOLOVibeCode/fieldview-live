@@ -2,23 +2,32 @@
  * Builds the watch link included on purchase receipt emails.
  */
 
-import { prisma } from './prisma';
+import { loadDirectPurchaseItem } from './purchase-item';
 
-export async function buildReceiptStreamUrl(
-  purchase: { directStreamId?: string | null; gameId?: string | null },
+type ReceiptPurchase = {
+  directStreamId?: string | null;
+  directStreamEventId?: string | null;
+  gameId?: string | null;
+};
+
+/**
+ * The watch link for a purchase and what it was for. A one-game ticket opens that
+ * game's page, so the page saves the ticket for that game.
+ */
+export async function buildReceiptLink(
+  purchase: ReceiptPurchase,
   entitlementToken: string,
-): Promise<string> {
-  const appUrl = (process.env.APP_URL || 'https://fieldview.live').replace(/\/$/, '');
-  if (purchase.directStreamId) {
-    const directStream = await prisma.directStream.findUnique({
-      where: { id: purchase.directStreamId },
-      select: { slug: true },
-    });
-    if (directStream?.slug) {
-      return directStreamWatchUrl(directStream.slug, entitlementToken);
-    }
+): Promise<{ url: string; title?: string }> {
+  const item = await loadDirectPurchaseItem(purchase);
+  if (item) {
+    return { url: directStreamWatchUrl(item.pageKey, entitlementToken), title: item.title };
   }
-  return `${appUrl}/stream/${entitlementToken}`;
+  const appUrl = (process.env.APP_URL || 'https://fieldview.live').replace(/\/$/, '');
+  return { url: `${appUrl}/stream/${entitlementToken}` };
+}
+
+export async function buildReceiptStreamUrl(purchase: ReceiptPurchase, entitlementToken: string): Promise<string> {
+  return (await buildReceiptLink(purchase, entitlementToken)).url;
 }
 
 /**

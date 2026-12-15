@@ -6,7 +6,7 @@
 
 'use client';
 
-import { useState, useEffect } from 'react';
+import { Fragment, useState, useEffect } from 'react';
 import {
   useReactTable,
   getCoreRowModel,
@@ -20,6 +20,7 @@ import {
 } from '@tanstack/react-table';
 import { apiRequest, ApiError } from '../../../lib/api-client';
 import { EventManagement } from './EventManagement';
+import { OwnerAccountPanel, type OwnerAccountChoice } from './OwnerAccountPanel';
 import { ErrorToast } from '@/components/v2/ErrorToast';
 import { sportRegistry } from '@fieldview/data-model';
 
@@ -55,7 +56,10 @@ export default function SuperAdminDirectStreamsPage() {
   const [showCreateDrawer, setShowCreateDrawer] = useState(false);
   const [toastError, setToastError] = useState<string | null>(null);
 
+  const [ownerAccounts, setOwnerAccounts] = useState<OwnerAccountChoice[]>([]);
+
   const [createForm, setCreateForm] = useState({
+    ownerAccountId: '',
     slug: '',
     title: '',
     adminPassword: '',
@@ -70,6 +74,7 @@ export default function SuperAdminDirectStreamsPage() {
 
   const resetCreateForm = () => {
     setCreateForm({
+      ownerAccountId: '',
       slug: '',
       title: '',
       adminPassword: '',
@@ -84,6 +89,9 @@ export default function SuperAdminDirectStreamsPage() {
 
   const validateCreateForm = (): boolean => {
     const errors: Record<string, string> = {};
+    if (!createForm.ownerAccountId) {
+      errors.ownerAccountId = 'Choose an owner account';
+    }
     if (!createForm.slug || createForm.slug.length < 2) {
       errors.slug = 'Slug must be at least 2 characters';
     } else if (!/^[a-z0-9/-]+$/.test(createForm.slug)) {
@@ -107,6 +115,7 @@ export default function SuperAdminDirectStreamsPage() {
     try {
       setCreating(true);
       const body: Record<string, unknown> = {
+        ownerAccountId: createForm.ownerAccountId,
         slug: createForm.slug,
         title: createForm.title,
         adminPassword: createForm.adminPassword,
@@ -156,6 +165,23 @@ export default function SuperAdminDirectStreamsPage() {
     void fetchStreams();
   }, [statusFilter]);
 
+  const fetchOwnerAccounts = async () => {
+    try {
+      const response = await apiRequest<{ accounts: OwnerAccountChoice[] }>(
+        '/api/admin/direct-streams/owner-accounts',
+        { method: 'GET' }
+      );
+      setOwnerAccounts(response.accounts);
+    } catch (error) {
+      console.error('Failed to fetch owner accounts:', error);
+      setToastError('Could not load owner accounts');
+    }
+  };
+
+  useEffect(() => {
+    void fetchOwnerAccounts();
+  }, []);
+
   // Table columns
   const columns: ColumnDef<DirectStream>[] = [
     {
@@ -193,6 +219,13 @@ export default function SuperAdminDirectStreamsPage() {
         <span className="font-semibold" data-testid={`title-${row.original.slug}`}>
           {row.original.title}
         </span>
+      ),
+    },
+    {
+      id: 'owner',
+      header: 'Owner account',
+      cell: ({ row }) => (
+        <span data-testid={`owner-${row.original.slug}`}>{row.original.ownerAccount.name}</span>
       ),
     },
     {
@@ -373,9 +406,8 @@ export default function SuperAdminDirectStreamsPage() {
               </thead>
               <tbody className="divide-y divide-border">
                 {table.getRowModel().rows.map((row) => (
-                  <>
+                  <Fragment key={row.id}>
                     <tr
-                      key={row.id}
                       className="hover:bg-secondary/50"
                       data-testid={`row-${row.original.slug}`}
                     >
@@ -388,6 +420,17 @@ export default function SuperAdminDirectStreamsPage() {
                     {row.getIsExpanded() && (
                       <tr key={`${row.id}-expanded`}>
                         <td colSpan={columns.length} className="px-6 py-4 bg-secondary/20">
+                          <OwnerAccountPanel
+                            streamId={row.original.id}
+                            slug={row.original.slug}
+                            currentAccountId={row.original.ownerAccount.id}
+                            accounts={ownerAccounts}
+                            onMoved={() => {
+                              void fetchStreams();
+                              void fetchOwnerAccounts();
+                            }}
+                            onError={setToastError}
+                          />
                           <EventManagement 
                             parentStreamId={row.original.id}
                             parentSlug={row.original.slug}
@@ -395,7 +438,7 @@ export default function SuperAdminDirectStreamsPage() {
                         </td>
                       </tr>
                     )}
-                  </>
+                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -444,6 +487,31 @@ export default function SuperAdminDirectStreamsPage() {
                 onSubmit={(e) => { e.preventDefault(); void handleCreateStream(); }}
                 className="space-y-5"
               >
+                <div>
+                  <label htmlFor="create-owner-account" className="block text-sm font-medium text-foreground mb-1">Owner account</label>
+                  <select
+                    id="create-owner-account"
+                    data-testid="dropdown-owner-account"
+                    value={createForm.ownerAccountId}
+                    onChange={(e) => setCreateForm((f) => ({ ...f, ownerAccountId: e.target.value }))}
+                    aria-invalid={!!createErrors.ownerAccountId}
+                    aria-describedby={createErrors.ownerAccountId ? 'owner-account-error' : undefined}
+                    className="w-full border border-border rounded px-3 py-2 bg-input text-foreground"
+                  >
+                    <option value="">Choose an account…</option>
+                    {ownerAccounts.map((a) => (
+                      <option key={a.id} value={a.id} disabled={a.ownerCount === 0}>
+                        {a.name} ({a.ownerCount === 0 ? 'no owner' : `${a.ownerCount} ${a.ownerCount === 1 ? 'owner' : 'owners'}`})
+                      </option>
+                    ))}
+                  </select>
+                  {createErrors.ownerAccountId && (
+                    <span id="owner-account-error" data-testid="error-owner-account" role="alert" className="text-red-500 text-sm mt-1 block">
+                      {createErrors.ownerAccountId}
+                    </span>
+                  )}
+                </div>
+
                 <div>
                   <label htmlFor="create-slug" className="block text-sm font-medium text-foreground mb-1">Slug</label>
                   <input

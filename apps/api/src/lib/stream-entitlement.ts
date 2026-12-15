@@ -45,7 +45,9 @@ export function streamAccessCredentials(req: {
  */
 export async function checkStreamAccess(
   stream: { id: string; slug: string },
-  { accessToken, adminToken }: StreamAccessCredentials
+  { accessToken, adminToken }: StreamAccessCredentials,
+  /** The game being opened. Leave out for the team page itself. */
+  event?: { id: string } | null
 ): Promise<StreamAccessDecision> {
   if (adminToken && verifyAdminJwt(adminToken)?.slug === stream.slug) {
     return { granted: true, reason: 'stream_admin' };
@@ -57,13 +59,19 @@ export async function checkStreamAccess(
 
   const entitlement = await prisma.entitlement.findUnique({
     where: { tokenId: accessToken },
-    select: { status: true, validTo: true, purchase: { select: { directStreamId: true } } },
+    select: { status: true, validTo: true, purchase: { select: { directStreamId: true, directStreamEventId: true } } },
   });
+
+  // A ticket for one game opens only that game. A team-wide ticket (older purchases, no game)
+  // opens the team page and every game on it until it expires.
+  const boughtFor = entitlement?.purchase.directStreamEventId ?? null;
+  const scopeOk = boughtFor === null || boughtFor === (event?.id ?? null);
 
   const valid =
     entitlement?.status === 'active' &&
     entitlement.validTo >= new Date() &&
-    entitlement.purchase.directStreamId === stream.id;
+    entitlement.purchase.directStreamId === stream.id &&
+    scopeOk;
 
   return valid ? { granted: true, reason: 'valid_entitlement' } : { granted: false, reason: 'invalid_token' };
 }

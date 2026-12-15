@@ -23,6 +23,8 @@ export interface AdminPurchaseSource {
   channel: { id: string; teamSlug: string; displayName: string; organization?: Org } | null;
   event: { id: string; canonicalPath: string; organization?: Org } | null;
   directStream: { id: string; slug: string; title: string; ownerAccount?: Owner } | null;
+  /** The game a one-game ticket was bought for; none for a team-wide ticket. */
+  directStreamEvent?: { id: string; eventSlug: string; title: string } | null;
 }
 
 export function formatAdminPurchase(p: AdminPurchaseSource) {
@@ -62,6 +64,9 @@ export function formatAdminPurchase(p: AdminPurchaseSource) {
       : null,
     directStream: p.directStream
       ? { id: p.directStream.id, slug: p.directStream.slug, title: p.directStream.title }
+      : null,
+    directStreamEvent: p.directStreamEvent
+      ? { id: p.directStreamEvent.id, eventSlug: p.directStreamEvent.eventSlug, title: p.directStreamEvent.title }
       : null,
   };
 }

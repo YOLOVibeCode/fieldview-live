@@ -21,7 +21,17 @@ import {
 import type { IOwnerLoginReader, OwnerLogin } from '../../modules/coach-text/interfaces';
 import { createOwnersTextCommandsRouter } from '../owners.text-commands';
 
-vi.mock('../../lib/prisma', () => ({ prisma: {} }));
+// The real owner middleware checks the login is still active; this file's login rows answer it.
+const ownerRows = vi.hoisted(() => ({
+  lookup: (_email: string): { id: string; ownerAccountId: string; role: string; status: string } | null => null,
+}));
+vi.mock('../../lib/prisma', () => ({
+  prisma: {
+    ownerUser: {
+      findUnique: ({ where }: { where: { email: string } }) => Promise.resolve(ownerRows.lookup(where.email)),
+    },
+  },
+}));
 
 const PHONES_URL = '/api/owners/me/text-commands/phones';
 const LIMIT = 10;
@@ -51,6 +61,10 @@ describe('codes for text command phones, limit per account', () => {
 
     links = new FakeLinkStore();
     loginRows = [];
+    ownerRows.lookup = (email) => {
+      const row = loginRows.find((r) => r.email === email);
+      return row ? { id: row.ownerUserId, ownerAccountId: row.ownerAccountId, role: 'owner_admin', status: row.status } : null;
+    };
     const logins: IOwnerLoginReader = {
       findByEmail: (email) => Promise.resolve(loginRows.find((row) => row.email === email) ?? null),
     };

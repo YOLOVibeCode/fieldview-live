@@ -10,7 +10,7 @@ import { z } from 'zod';
 
 import { UnauthorizedError } from '../lib/errors';
 import { prisma } from '../lib/prisma';
-import { requireOwnerAuth, type AuthRequest } from '../middleware/auth';
+import { forbidManagerMoneyFields, requireOwnerAuth, type AuthRequest } from '../middleware/auth';
 import { validateRequest } from '../middleware/validation';
 import { GameRepository } from '../repositories/implementations/GameRepository';
 import { GameService } from '../services/GameService';
@@ -75,6 +75,7 @@ const ListGamesQuerySchema = z.object({
 router.post(
   '/games',
   requireOwnerAuth,
+  forbidManagerMoneyFields,
   validateRequest({ body: CreateGameSchema }),
   (req: AuthRequest, res, next) => {
     void (async () => {
@@ -178,6 +179,7 @@ router.get(
 router.patch(
   '/games/:id',
   requireOwnerAuth,
+  forbidManagerMoneyFields,
   validateRequest({ body: UpdateGameSchema }),
   (req: AuthRequest, res, next) => {
     void (async () => {

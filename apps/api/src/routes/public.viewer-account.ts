@@ -11,6 +11,7 @@ import express, { type Request, type Response, type NextFunction } from 'express
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
+import { viewerPurchaseItem } from '../lib/purchase-item';
 
 const router = express.Router();
 
@@ -151,6 +152,7 @@ router.get(
             cardLastFour: true,
             cardBrand: true,
             directStream: { select: { slug: true, title: true } },
+            directStreamEvent: { select: { eventSlug: true, title: true } },
             game: { select: { id: true, title: true } },
             channel: { select: { id: true, displayName: true } },
             refunds: { select: { amountCents: true, reasonCode: true, createdAt: true } },
@@ -159,9 +161,7 @@ router.get(
         });
 
         const formatted = purchases.map((p) => {
-          const streamTitle = p.directStream?.title ?? p.game?.title ?? p.channel?.displayName ?? 'Unknown';
-          const streamSlug = p.directStream?.slug ?? null;
-          const streamLink = streamSlug ? `/direct/${streamSlug}` : p.game?.id ? `/game/${p.game.id}` : null;
+          const { streamTitle, streamSlug, streamLink } = viewerPurchaseItem(p);
 
           return {
             id: p.id,

@@ -33,6 +33,16 @@ describe('PaywallModal', () => {
     expect(screen.queryByTestId('btn-continue-to-payment')).not.toBeInTheDocument();
   });
 
+  it('says a game ticket is for this game only', () => {
+    render(<PaywallModal {...defaultProps} paywallScope="game" />);
+    expect(screen.getByTestId('paywall-scope-note')).toHaveTextContent('This game only · $9.99');
+  });
+
+  it('keeps the usual wording for a team-wide ticket', () => {
+    render(<PaywallModal {...defaultProps} paywallScope="team" />);
+    expect(screen.queryByTestId('paywall-scope-note')).not.toBeInTheDocument();
+  });
+
   it('shows continue button when paymentsReady is undefined', () => {
     render(<PaywallModal {...defaultProps} />);
 
