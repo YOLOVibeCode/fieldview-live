@@ -9,6 +9,8 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 
 import { BadRequestError, NotFoundError } from './errors';
 import { gameState, gameWhere, type GameSection, type GameState } from './game-window';
+import { getOwnerPaymentsReadiness } from './payments-readiness';
+import { seasonPassOffer, type SeasonPassOffer } from './season-pass';
 
 export const DEFAULT_PAGE_SIZE = 10;
 export const MAX_PAGE_SIZE = 50;
@@ -36,6 +38,8 @@ export interface ScheduleGame {
 export interface SchedulePage {
   games: ScheduleGame[];
   nextCursor: string | null;
+  /** The team page's season pass, while the coach can take payments. */
+  seasonPass: SeasonPassOffer | null;
 }
 
 interface Cursor {
@@ -79,6 +83,12 @@ export async function listTeamGames(db: Db, parentSlug: string, opts: ListOption
       paywallEnabled: true,
       priceInCents: true,
       streamUrl: true,
+      seasonPassEnabled: true,
+      seasonPassPriceInCents: true,
+      seasonStartsAt: true,
+      seasonEndsAt: true,
+      seasonLabel: true,
+      ownerAccount: { select: { marketplaceSellerKey: true, paymentsConnectedAt: true } },
       scoreboardHomeColor: true,
       scoreboardAwayColor: true,
       scoreboardHomeAccentColor: true,
@@ -150,9 +160,12 @@ export async function listTeamGames(db: Db, parentSlug: string, opts: ListOption
     };
   });
 
+  const ownerReady = page.ownerAccount ? getOwnerPaymentsReadiness(page.ownerAccount).ready : false;
+
   const last = shown[shown.length - 1];
   return {
     games,
+    seasonPass: ownerReady ? seasonPassOffer(page, now) : null,
     nextCursor:
       more && last?.scheduledStartAt
         ? encodeCursor({ t: last.scheduledStartAt.toISOString(), id: last.id })

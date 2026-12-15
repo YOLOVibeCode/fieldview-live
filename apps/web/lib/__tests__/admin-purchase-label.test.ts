@@ -17,6 +17,12 @@ describe('purchaseItemLabel', () => {
     ).toBe('TCHS vs Rival');
   });
 
+  it('names a season pass', () => {
+    expect(
+      purchaseItemLabel({ game: null, directStream: { id: 'ds', slug: 'tchs', title: 'TCHS Soccer' }, seasonPass: true }),
+    ).toBe('TCHS Soccer · season pass');
+  });
+
   it('prefers the game title', () => {
     expect(purchaseItemLabel({ game: { id: 'g', title: 'Game' } })).toBe('Game');
   });

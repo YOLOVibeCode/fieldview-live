@@ -7,6 +7,7 @@ import { loadDirectPurchaseItem } from './purchase-item';
 type ReceiptPurchase = {
   directStreamId?: string | null;
   directStreamEventId?: string | null;
+  seasonPass?: boolean | null;
   gameId?: string | null;
 };
 

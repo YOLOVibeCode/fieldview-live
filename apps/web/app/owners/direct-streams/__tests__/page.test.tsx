@@ -23,6 +23,7 @@ vi.mock('@/lib/api-client', () => ({
     ownerTeamGames: vi.fn(),
     createOwnerTeamGame: vi.fn(),
     ownerTeam: vi.fn(),
+    ownerSeasonPass: vi.fn(),
   },
 }));
 
@@ -90,6 +91,7 @@ describe('OwnerDirectStreamsPage links', () => {
     global.fetch = mockFetch as unknown as typeof fetch;
     getPaymentsStatus.mockRejectedValue(new Error('no payments state in this test'));
     vi.mocked(apiClient.ownerTeamGames).mockResolvedValue({ games: [] });
+    vi.mocked(apiClient.ownerSeasonPass).mockResolvedValue({ enabled: false, priceInCents: null, startsAt: null, endsAt: null, label: null });
     signedInAs('owner');
     writeText.mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
@@ -178,6 +180,7 @@ describe('OwnerDirectStreamsPage roles', () => {
     global.fetch = mockFetch as unknown as typeof fetch;
     getPaymentsStatus.mockRejectedValue(new Error('no payments state in this test'));
     vi.mocked(apiClient.ownerTeamGames).mockResolvedValue({ games: [] });
+    vi.mocked(apiClient.ownerSeasonPass).mockResolvedValue({ enabled: false, priceInCents: null, startsAt: null, endsAt: null, label: null });
   });
 
   /** The body of the PATCH the page sent, or undefined if it sent none. */
