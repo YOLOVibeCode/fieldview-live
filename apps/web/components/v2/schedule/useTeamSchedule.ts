@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { apiRequest } from '@/lib/api-client';
+import type { SeasonPassOffer } from '@/lib/season-pass';
 
 /** One game as the public schedule describes it (never carries the stream link). */
 export interface ScheduleGame {
@@ -28,6 +29,8 @@ export interface ScheduleGame {
 interface SchedulePage {
   games: ScheduleGame[];
   nextCursor: string | null;
+  /** The team page's season pass, while it is on sale. */
+  seasonPass?: SeasonPassOffer | null;
 }
 
 /** How often "on now" is checked again while the page is open. */
@@ -45,6 +48,7 @@ export interface TeamSchedule {
   loadingPast: boolean;
   togglePast: () => void;
   loadMorePast: () => void;
+  seasonPass: SeasonPassOffer | null;
 }
 
 export function useTeamSchedule(parentSlug: string): TeamSchedule {
@@ -57,6 +61,7 @@ export function useTeamSchedule(parentSlug: string): TeamSchedule {
   const [pastCursor, setPastCursor] = useState<string | null>(null);
   const [pastOpen, setPastOpen] = useState(false);
   const [loadingPast, setLoadingPast] = useState(false);
+  const [seasonPass, setSeasonPass] = useState<SeasonPassOffer | null>(null);
   const pastStarted = useRef(false);
 
   const get = useCallback(
@@ -77,6 +82,7 @@ export function useTeamSchedule(parentSlug: string): TeamSchedule {
         setLive(on.games);
         setUpcoming(next.games);
         setHasPast(probe.games.length > 0);
+        setSeasonPass(next.seasonPass ?? null);
       } catch {
         // A schedule that cannot load must never break the page it sits on.
       } finally {
@@ -136,5 +142,6 @@ export function useTeamSchedule(parentSlug: string): TeamSchedule {
     loadingPast,
     togglePast,
     loadMorePast,
+    seasonPass,
   };
 }

@@ -19,6 +19,15 @@ const PAGE = {
   paywallEnabled: false,
   priceInCents: 0,
   streamUrl: null as string | null,
+  seasonPassEnabled: false,
+  seasonPassPriceInCents: null as number | null,
+  seasonStartsAt: null as Date | null,
+  seasonEndsAt: null as Date | null,
+  seasonLabel: null as string | null,
+  ownerAccount: { marketplaceSellerKey: 'seller-1', paymentsConnectedAt: new Date('2026-12-01') } as {
+    marketplaceSellerKey: string | null;
+    paymentsConnectedAt: Date | null;
+  } | null,
   scoreboardHomeColor: '#003366',
   scoreboardAwayColor: '#cc0000',
   scoreboardHomeAccentColor: '#ffcc00',
@@ -154,6 +163,20 @@ describe('listTeamGames', () => {
     const { games } = await list({ section: 'live' });
 
     expect(games[0]!.score).toEqual({ home: 2, away: 1 });
+  });
+
+  it('offers the season pass with the schedule while the coach can take payments', async () => {
+    const end = at(60 * 24 * HOUR);
+    const withPass = { ...PAGE, seasonPassEnabled: true, seasonPassPriceInCents: 5000, seasonEndsAt: end, seasonLabel: 'Spring' };
+    db.directStream.findUnique.mockResolvedValue(withPass);
+
+    expect((await list()).seasonPass).toEqual({ priceInCents: 5000, startsAt: null, endsAt: end.toISOString(), label: 'Spring' });
+
+    db.directStream.findUnique.mockResolvedValue({ ...withPass, ownerAccount: { marketplaceSellerKey: null, paymentsConnectedAt: null } });
+    expect((await list()).seasonPass).toBeNull();
+
+    db.directStream.findUnique.mockResolvedValue(PAGE);
+    expect((await list()).seasonPass).toBeNull();
   });
 
   it('pages: asks for one extra row and returns a cursor only when there is more', async () => {

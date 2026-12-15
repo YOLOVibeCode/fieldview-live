@@ -29,6 +29,14 @@ describe('directPurchaseItem', () => {
     expect(directPurchaseItem(team)).toEqual({ title: 'TCHS Soccer', pageKey: 'tchs' });
   });
 
+  it('names a season pass and opens the team page', () => {
+    expect(directPurchaseItem({ ...team, seasonLabel: '2026–27' }, null, true)).toEqual({
+      title: 'TCHS Soccer season pass (2026–27)',
+      pageKey: 'tchs',
+    });
+    expect(directPurchaseItem(team, null, true).title).toBe('TCHS Soccer season pass');
+  });
+
   it("uses the team page's title when the game has none", () => {
     expect(directPurchaseItem(team, { ...game, title: '' }).title).toBe('TCHS Soccer');
   });
@@ -62,6 +70,14 @@ describe('loadDirectPurchaseItem', () => {
     expect(gameFind).not.toHaveBeenCalled();
   });
 
+  it('loads a season pass by its team page', async () => {
+    streamFind.mockResolvedValue({ ...team, seasonLabel: 'Spring' });
+    await expect(
+      loadDirectPurchaseItem({ directStreamId: 'ds-1', directStreamEventId: null, seasonPass: true }),
+    ).resolves.toEqual({ title: 'TCHS Soccer season pass (Spring)', pageKey: 'tchs' });
+    expect(streamFind.mock.calls[0][0].select).toMatchObject({ seasonLabel: true });
+  });
+
   it('is empty for a purchase that is not for a team page', async () => {
     await expect(loadDirectPurchaseItem({ directStreamId: null })).resolves.toBeNull();
     expect(streamFind).not.toHaveBeenCalled();
@@ -81,6 +97,14 @@ describe('viewerPurchaseItem', () => {
   it('shows a team-wide ticket by the team page', () => {
     expect(viewerPurchaseItem({ directStream: team, directStreamEvent: null })).toEqual({
       streamTitle: 'TCHS Soccer',
+      streamSlug: 'tchs',
+      streamLink: '/direct/tchs',
+    });
+  });
+
+  it('shows a season pass by the team page and links to it', () => {
+    expect(viewerPurchaseItem({ directStream: team, directStreamEvent: null, seasonPass: true })).toEqual({
+      streamTitle: 'TCHS Soccer season pass',
       streamSlug: 'tchs',
       streamLink: '/direct/tchs',
     });

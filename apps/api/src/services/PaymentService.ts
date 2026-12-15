@@ -16,6 +16,7 @@ import { logger } from '../lib/logger';
 import { prisma } from '../lib/prisma';
 import { parseDirectKey } from '../lib/direct-slug';
 import { resolvePaywall } from '../lib/paywall-state';
+import { seasonCreditCents, seasonPassChargeCents, seasonPassOffer } from '../lib/season-pass';
 import type { IEntitlementReader, IEntitlementWriter } from '../repositories/IEntitlementRepository';
 import type { IGameReader } from '../repositories/IGameRepository';
 import type { IPurchaseReader, IPurchaseWriter } from '../repositories/IPurchaseRepository';
@@ -274,7 +275,9 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
     viewerFirstName: string,
     viewerLastName: string,
     viewerPhone?: string,
-    returnUrl?: string
+    returnUrl?: string,
+    /** `seasonPass`: buy the team page's season pass instead of a ticket for this page. */
+    options: { seasonPass?: boolean } = {}
   ): Promise<CheckoutResponse> {
     // An event page sends `parent/event`; the purchase belongs to the parent stream.
     const { key: pageKey, parentSlug, eventSlug } = parseDirectKey(directStreamSlug);
@@ -298,8 +301,13 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
     }
     const paywall = resolvePaywall({ stream, event });
 
-    // Check if paywall is enabled
-    if (!paywall.active || paywall.priceInCents <= 0) {
+    // A season pass is for the whole team page, sold from it or any game page, even where
+    // the page itself is free. A ticket is for this page and needs its paywall.
+    const seasonOffer = options.seasonPass ? seasonPassOffer(stream) : null;
+    if (options.seasonPass && !seasonOffer) {
+      throw new BadRequestError('This team page does not sell a season pass right now.');
+    }
+    if (!seasonOffer && (!paywall.active || paywall.priceInCents <= 0)) {
       throw new BadRequestError('Paywall not enabled for this stream');
     }
 
@@ -338,9 +346,25 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
       }
     }
 
+    // What is sold: a season pass, less the game tickets this buyer already has for this
+    // season, or a ticket for this page at its price.
+    let sale: { amountCents: number; eventId: string | null; seasonPass: boolean; seasonCreditCents: number };
+    if (seasonOffer) {
+      const credit = await seasonCreditCents(prisma, {
+        directStreamId: stream.id,
+        email: viewerEmail,
+        startsAt: stream.seasonStartsAt,
+        endsAt: new Date(seasonOffer.endsAt),
+      });
+      const amountCents = seasonPassChargeCents(seasonOffer.priceInCents, credit);
+      sale = { amountCents, eventId: null, seasonPass: true, seasonCreditCents: seasonOffer.priceInCents - amountCents };
+    } else {
+      sale = { amountCents: paywall.priceInCents, eventId: paywall.eventId, seasonPass: false, seasonCreditCents: 0 };
+    }
+
     // Calculate marketplace split at the coach's fee rate
     const feeBps = await this.feeReader.feeBpsForOwner(ownerAccount.id);
-    const split = calculateMarketplaceSplit(paywall.priceInCents, feeBps);
+    const split = calculateMarketplaceSplit(sale.amountCents, feeBps);
 
     // Determine recipient based on account type (same logic as Game/Channel)
     let recipientOwnerAccountId: string = ownerAccount.id;
@@ -368,10 +392,11 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
     const openPurchase = await prisma.purchase.findFirst({
       where: {
         directStreamId: stream.id,
-        directStreamEventId: paywall.eventId,
+        directStreamEventId: sale.eventId,
+        seasonPass: sale.seasonPass,
         viewerId: viewer.id,
         status: 'created',
-        amountCents: paywall.priceInCents,
+        amountCents: sale.amountCents,
         platformFeeBps: feeBps,
         recipientOwnerAccountId,
         createdAt: { gt: new Date(Date.now() - OPEN_PURCHASE_REUSE_MS) },
@@ -382,9 +407,11 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
     // Create purchase record for DirectStream paywall
     const purchase = openPurchase ?? await this.purchaseWriter.create({
       directStreamId: stream.id,  // 🆕 Link to DirectStream
-      directStreamEventId: paywall.eventId,
+      directStreamEventId: sale.eventId,
+      seasonPass: sale.seasonPass,
+      seasonCreditCents: sale.seasonCreditCents,
       viewerId: viewer.id,
-      amountCents: paywall.priceInCents,
+      amountCents: sale.amountCents,
       currency: 'USD',
       platformFeeCents: split.platformFeeCents,
       platformFeeBps: feeBps,
@@ -401,7 +428,8 @@ export class PaymentService implements IPaymentReader, IPaymentWriter {
       reused: Boolean(openPurchase),
       directStreamSlug,
       viewerEmail,
-      amountCents: paywall.priceInCents,
+      amountCents: sale.amountCents,
+      seasonPass: sale.seasonPass,
       recipientType,
     }, 'DirectStream paywall checkout created');
 

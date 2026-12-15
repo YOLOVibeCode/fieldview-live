@@ -329,6 +329,15 @@ export interface OwnerEarningsTotals {
   ownerNetCents: number;
 }
 
+/** A team page's season pass as the owner portal edits it. Dates are ISO strings. */
+export interface OwnerSeasonPassSettings {
+  enabled: boolean;
+  priceInCents: number | null;
+  startsAt: string | null;
+  endsAt: string | null;
+  label: string | null;
+}
+
 export interface OwnerLedgerResponse {
   entries: Array<{
     id: string;
@@ -524,6 +533,8 @@ export interface AdminPurchaseListItem {
   directStream?: { id: string; slug: string; title: string } | null;
   /** The game a one-game ticket was bought for. */
   directStreamEvent?: { id: string; eventSlug: string; title: string } | null;
+  /** A season pass for the team page. */
+  seasonPass?: boolean;
 }
 
 export interface AdminPurchasesListResponse {
@@ -1080,6 +1091,25 @@ export const apiClient = {
     return apiRequest<OwnerLedgerResponse>(`/api/owners/me/ledger`, {
       headers: { ...withBearerToken(ownerToken) },
     });
+  },
+
+  /** A team page's season pass settings (Owners and Managers can read them). */
+  async ownerSeasonPass(ownerToken: string, teamPageId: string): Promise<OwnerSeasonPassSettings> {
+    return apiRequest<OwnerSeasonPassSettings>(`/api/owners/direct-streams/${teamPageId}/season-pass`, {
+      headers: { ...withBearerToken(ownerToken) },
+    });
+  },
+
+  /** Saves a team page's season pass (Owners only). */
+  async saveOwnerSeasonPass(
+    ownerToken: string,
+    teamPageId: string,
+    settings: OwnerSeasonPassSettings,
+  ): Promise<OwnerSeasonPassSettings & { extendedPasses: number }> {
+    return apiRequest<OwnerSeasonPassSettings & { extendedPasses: number }>(
+      `/api/owners/direct-streams/${teamPageId}/season-pass`,
+      { method: 'PUT', headers: { ...withBearerToken(ownerToken) }, body: JSON.stringify(settings) },
+    );
   },
 
   /** Games under one team page. */

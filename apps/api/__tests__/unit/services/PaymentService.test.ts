@@ -34,6 +34,10 @@ vi.mock('@/lib/prisma', () => ({
     },
     purchase: {
       findFirst: vi.fn(),
+      aggregate: vi.fn(),
+    },
+    viewerIdentity: {
+      findMany: vi.fn(),
     },
   },
 }));
@@ -535,6 +539,115 @@ describe('PaymentService - Recipient Field Assignment', () => {
         expect((prisma.purchase.findFirst as ReturnType<typeof vi.fn>).mock.calls[0][0].where).toMatchObject({
           directStreamEventId: null,
         });
+      });
+    });
+
+    describe('the season pass', () => {
+      const seasonEnd = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000);
+      const seasonStart = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
+      const withPass = (over: Record<string, unknown> = {}) => ({
+        ...directStream,
+        paywallEnabled: false,
+        priceInCents: 0,
+        seasonPassEnabled: true,
+        seasonPassPriceInCents: 5000,
+        seasonStartsAt: seasonStart,
+        seasonEndsAt: seasonEnd,
+        seasonLabel: '2026–27 Soccer',
+        ...over,
+      });
+      const aggregate = prisma.purchase.aggregate as ReturnType<typeof vi.fn>;
+      const viewersByEmail = prisma.viewerIdentity.findMany as ReturnType<typeof vi.fn>;
+      const buyPass = (slug = 'paid-stream') =>
+        paymentService.createDirectStreamCheckout(slug, viewer.email!, 'Buy', 'Er', undefined, undefined, {
+          seasonPass: true,
+        });
+
+      beforeEach(() => {
+        (prisma.directStream.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(withPass());
+        viewersByEmail.mockResolvedValue([]);
+        aggregate.mockResolvedValue({ _sum: { amountCents: 0 } });
+      });
+
+      it('sells the pass on a free team page, for the whole team page', async () => {
+        await buyPass();
+        expect(vi.mocked(mockPurchaseWriter.create).mock.calls[0][0]).toMatchObject({
+          amountCents: 5000,
+          directStreamEventId: null,
+          seasonPass: true,
+          seasonCreditCents: 0,
+        });
+      });
+
+      it("takes the buyer's game tickets for this season off the price", async () => {
+        viewersByEmail.mockResolvedValue([{ id: viewer.id }]);
+        aggregate.mockResolvedValue({ _sum: { amountCents: 1500 } });
+
+        await buyPass();
+
+        const created = vi.mocked(mockPurchaseWriter.create).mock.calls[0][0];
+        expect(created).toMatchObject({ amountCents: 3500, seasonPass: true, seasonCreditCents: 1500 });
+        // The fee is on what is charged.
+        expect(created.platformFeeCents).toBe(Math.round((3500 * 500) / 10_000));
+      });
+
+      it('never charges less than $1, and records only the credit used', async () => {
+        viewersByEmail.mockResolvedValue([{ id: viewer.id }]);
+        aggregate.mockResolvedValue({ _sum: { amountCents: 9000 } });
+
+        await buyPass();
+
+        expect(vi.mocked(mockPurchaseWriter.create).mock.calls[0][0]).toMatchObject({
+          amountCents: 100,
+          seasonCreditCents: 4900,
+        });
+      });
+
+      it('sells the pass from a game page too, still for the whole team page', async () => {
+        gameFindUnique.mockResolvedValue(game({ paywallEnabled: true, priceInCents: 700 }));
+
+        const result = await buyPass('paid-stream/game-1');
+
+        expect(vi.mocked(mockPurchaseWriter.create).mock.calls[0][0]).toMatchObject({
+          amountCents: 5000,
+          directStreamEventId: null,
+          seasonPass: true,
+        });
+        expect(decodeURIComponent(result.checkoutUrl)).toContain('/direct/paid-stream/game-1');
+      });
+
+      it('reuses an open season pass purchase only, never an open game ticket', async () => {
+        await buyPass();
+        expect((prisma.purchase.findFirst as ReturnType<typeof vi.fn>).mock.calls[0][0].where).toMatchObject({
+          directStreamEventId: null,
+          seasonPass: true,
+          amountCents: 5000,
+        });
+      });
+
+      it('refuses when the team page sells no pass, or its season is over', async () => {
+        (prisma.directStream.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(withPass({ seasonPassEnabled: false }));
+        await expect(buyPass()).rejects.toThrow(/season pass/i);
+
+        (prisma.directStream.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(
+          withPass({ seasonEndsAt: new Date(Date.now() - 1000) }),
+        );
+        await expect(buyPass()).rejects.toThrow(/season pass/i);
+        expect(mockPurchaseWriter.create).not.toHaveBeenCalled();
+      });
+
+      it('needs the coach to be ready to take payments', async () => {
+        (prisma.directStream.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(
+          withPass({ ownerAccount: unconnectedOwner }),
+        );
+        await expect(buyPass()).rejects.toThrow(/\/owners\/payments/);
+      });
+
+      it('a ticket for a game is not a season pass', async () => {
+        gameFindUnique.mockResolvedValue(game({ paywallEnabled: true, priceInCents: 700 }));
+        await paymentService.createDirectStreamCheckout('paid-stream/game-1', viewer.email!, 'Buy', 'Er');
+        expect(vi.mocked(mockPurchaseWriter.create).mock.calls[0][0]).toMatchObject({ seasonPass: false, amountCents: 700 });
+        expect((prisma.purchase.findFirst as ReturnType<typeof vi.fn>).mock.calls[0][0].where).toMatchObject({ seasonPass: false });
       });
     });
 

@@ -29,6 +29,7 @@ import {
   getAccessToken,
   streamKeyFromBootstrapUrl,
 } from '@/lib/paywall-access';
+import type { SeasonPassOffer } from '@/lib/season-pass';
 import { useCollapsiblePanel } from '@/hooks/useCollapsiblePanel';
 import { usePaywall } from '@/hooks/usePaywall';
 import { cn } from '@/lib/utils';
@@ -160,6 +161,8 @@ export interface Bootstrap {
   allowSavePayment?: boolean;
   /** When false, viewer cannot pay yet (coach setup incomplete). Undefined means ready. */
   paymentsReady?: boolean;
+  /** The team page's season pass, offered next to this page's ticket. */
+  seasonPass?: SeasonPassOffer | null;
   scoreboardEnabled?: boolean;
   scoreboardHomeTeam?: string | null;
   scoreboardAwayTeam?: string | null;
@@ -1345,6 +1348,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
             paywallMessage={bootstrap.paywallMessage}
             allowSavePayment={bootstrap.allowSavePayment}
             paymentsReady={bootstrap.paymentsReady}
+            seasonPass={bootstrap.seasonPass}
           />
         )}
 
@@ -1669,6 +1673,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
               paywallMessage={bootstrap.paywallMessage}
               allowSavePayment={bootstrap.allowSavePayment}
               paymentsReady={bootstrap.paymentsReady}
+              seasonPass={bootstrap.seasonPass}
             />
           )}
 
