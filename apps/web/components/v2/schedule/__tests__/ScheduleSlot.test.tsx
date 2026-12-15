@@ -1,18 +1,19 @@
 /**
- * On a phone held upright the page is a fixed layout of tabs. The team schedule tells that
- * layout when it has something to show, so a Games tab appears (and opens first on a team page).
+ * On a phone held upright the stream page is video plus tabs, too tight for a schedule. Its
+ * Schedule tab opens the team's schedule page; the schedule itself stays mounted out of sight so
+ * it can still move parents to the one live game.
  */
 
-import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { act, render, renderHook, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PortraitStreamLayout } from '@/components/v2/layout/PortraitStreamLayout';
-import type { PortraitTab } from '@/components/v2/layout/PortraitStreamLayout';
 
 import {
   ScheduleSlotProvider,
   TeamScheduleLink,
-  usePortraitScheduleTab,
+  teamSchedulePath,
+  usePortraitScheduleSlot,
   useReportScheduleSlot,
 } from '../ScheduleSlot';
 
@@ -37,124 +38,73 @@ function layout(over: Partial<React.ComponentProps<typeof PortraitStreamLayout>>
   );
 }
 
-describe('PortraitStreamLayout Games tab', () => {
-  it('offers a Games tab when the schedule has something to show', () => {
-    const onTabChange = vi.fn();
-    render(
-      layout({
-        gamesContent: <div data-testid="schedule-body">schedule</div>,
-        gamesAvailable: true,
-        activeTab: 'chat',
-        onTabChange,
-      })
-    );
+describe('PortraitStreamLayout Schedule tab', () => {
+  it('links to the schedule page when there is one, and keeps chat on screen', () => {
+    render(layout({ scheduleContent: <div data-testid="schedule-body" />, scheduleHref: '/direct/tchs/schedule' }));
 
-    fireEvent.click(screen.getByTestId('portrait-tab-games'));
-    expect(onTabChange).toHaveBeenCalledWith('games');
+    expect(screen.getByTestId('portrait-tab-schedule')).toHaveAttribute('href', '/direct/tchs/schedule');
+    expect(screen.getByTestId('portrait-tab-schedule')).toHaveTextContent('Schedule');
+    expect(screen.getByTestId('chat-body')).toBeInTheDocument();
   });
 
-  it('shows the schedule on the Games tab and hides chat', () => {
-    render(
-      layout({
-        gamesContent: <div data-testid="schedule-body">schedule</div>,
-        gamesAvailable: true,
-        activeTab: 'games',
-      })
-    );
-
-    expect(screen.getByTestId('portrait-games-panel')).not.toHaveClass('hidden');
-    expect(screen.queryByTestId('chat-body')).not.toBeInTheDocument();
-  });
-
-  it('keeps the schedule mounted while another tab is open, so it can still move parents to a live game', () => {
-    render(
-      layout({
-        gamesContent: <div data-testid="schedule-body">schedule</div>,
-        gamesAvailable: true,
-        activeTab: 'chat',
-      })
-    );
+  it('keeps the schedule mounted but out of sight under the video', () => {
+    render(layout({ scheduleContent: <div data-testid="schedule-body" />, scheduleHref: '/direct/tchs/schedule' }));
 
     expect(screen.getByTestId('schedule-body')).toBeInTheDocument();
-    expect(screen.getByTestId('portrait-games-panel')).toHaveClass('hidden');
-    expect(screen.getByTestId('chat-body')).toBeInTheDocument();
+    expect(screen.getByTestId('portrait-schedule-watcher')).toHaveClass('hidden');
   });
 
-  it('has no Games tab when the schedule is empty, and falls back to chat', () => {
-    render(
-      layout({
-        gamesContent: <div data-testid="schedule-body" />,
-        gamesAvailable: false,
-        activeTab: 'games',
-      })
-    );
+  it('has no Schedule tab when the team has nothing on its schedule', () => {
+    render(layout({ scheduleContent: <div data-testid="schedule-body" />, scheduleHref: null }));
 
-    expect(screen.queryByTestId('portrait-tab-games')).not.toBeInTheDocument();
-    expect(screen.getByTestId('portrait-games-panel')).toHaveClass('hidden');
-    expect(screen.getByTestId('chat-body')).toBeInTheDocument();
+    expect(screen.queryByTestId('portrait-tab-schedule')).not.toBeInTheDocument();
+    expect(screen.getByTestId('schedule-body')).toBeInTheDocument();
+  });
+
+  it('shows the tab bar for the Schedule tab alone, even with chat off', () => {
+    render(layout({ chatEnabled: false, scheduleHref: '/direct/tchs/schedule' }));
+
+    expect(screen.getByTestId('portrait-tab-schedule')).toBeInTheDocument();
   });
 });
 
-describe('usePortraitScheduleTab', () => {
-  function setup() {
-    const setTab = vi.fn<[PortraitTab], void>();
-    const hook = renderHook(() => usePortraitScheduleTab(setTab));
-    return { setTab, hook };
-  }
+describe('usePortraitScheduleSlot', () => {
+  it('starts with no schedule page and follows what the schedule reports', () => {
+    const { result } = renderHook(() => usePortraitScheduleSlot());
+    expect(result.current.scheduleHref).toBeNull();
 
-  it('opens the Games tab when a team schedule reports games', () => {
-    const { setTab, hook } = setup();
-    act(() => hook.result.current.report({ available: true, preferred: true }));
+    act(() => result.current.report('/direct/tchs/schedule'));
+    expect(result.current.scheduleHref).toBe('/direct/tchs/schedule');
 
-    expect(setTab).toHaveBeenCalledWith('games');
-    expect(hook.result.current.gamesAvailable).toBe(true);
-    expect(hook.result.current.defaultTab).toBe('games');
-  });
-
-  it('leaves the tab alone once the parent picked one', () => {
-    const { setTab, hook } = setup();
-    act(() => hook.result.current.pickTab('chat'));
-    setTab.mockClear();
-    act(() => hook.result.current.report({ available: true, preferred: true }));
-
-    expect(setTab).not.toHaveBeenCalled();
-    expect(hook.result.current.gamesAvailable).toBe(true);
-  });
-
-  it('offers the tab without opening it for a game page link', () => {
-    const { setTab, hook } = setup();
-    act(() => hook.result.current.report({ available: true, preferred: false }));
-
-    expect(setTab).not.toHaveBeenCalled();
-    expect(hook.result.current.gamesAvailable).toBe(true);
-    expect(hook.result.current.defaultTab).toBe('chat');
+    act(() => result.current.report(null));
+    expect(result.current.scheduleHref).toBeNull();
   });
 });
 
 describe('reporting into the slot', () => {
-  function Reporter({ available }: { available: boolean }) {
-    useReportScheduleSlot(available, true);
+  function Reporter({ href }: { href: string | null }) {
+    useReportScheduleSlot(href);
     return null;
   }
 
   it('does nothing outside the phone layout', () => {
-    expect(() => render(<Reporter available />)).not.toThrow();
+    expect(() => render(<Reporter href="/direct/tchs/schedule" />)).not.toThrow();
   });
 
-  it('reports availability, and withdraws it on unmount', () => {
+  it('reports the schedule page, and withdraws it on unmount', () => {
     const report = vi.fn();
     const view = render(
       <ScheduleSlotProvider report={report}>
-        <Reporter available />
+        <Reporter href="/direct/tchs/schedule" />
       </ScheduleSlotProvider>
     );
-    expect(report).toHaveBeenLastCalledWith({ available: true, preferred: true });
+    expect(report).toHaveBeenLastCalledWith('/direct/tchs/schedule');
 
     view.unmount();
-    expect(report).toHaveBeenLastCalledWith({ available: false, preferred: false });
+    expect(report).toHaveBeenLastCalledWith(null);
   });
 
-  it('the game page link back to the schedule is offered but not opened first', () => {
+  it("a game page's link back goes to the schedule page and offers the tab", () => {
     const report = vi.fn();
     render(
       <ScheduleSlotProvider report={report}>
@@ -162,8 +112,12 @@ describe('reporting into the slot', () => {
       </ScheduleSlotProvider>
     );
 
-    expect(report).toHaveBeenLastCalledWith({ available: true, preferred: false });
-    expect(screen.getByTestId('link-team-schedule')).toHaveAttribute('href', '/direct/tchs?all=1');
+    expect(report).toHaveBeenLastCalledWith('/direct/tchs/schedule');
+    expect(screen.getByTestId('link-team-schedule')).toHaveAttribute('href', '/direct/tchs/schedule');
     expect(screen.getByTestId('link-team-schedule')).toHaveTextContent('All TCHS games');
+  });
+
+  it('builds the schedule page address from the team slug', () => {
+    expect(teamSchedulePath('tchs')).toBe('/direct/tchs/schedule');
   });
 });

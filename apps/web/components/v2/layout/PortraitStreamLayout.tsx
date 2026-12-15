@@ -3,19 +3,18 @@
 /**
  * PortraitStreamLayout - Mobile portrait layout for live streams
  *
- * Vertical stack: Video → CompactScoreBar → Tabbed Games/Chat/Bookmarks/Plays
+ * Vertical stack: Video → CompactScoreBar → Tabbed Chat/Bookmarks (+ a Schedule tab that opens the schedule page)
  * Eliminates dead space below the video player.
  */
 
 import { useState, type ReactNode } from 'react';
-
-import { Badge } from '@/components/v2/primitives';
-import { Scoreboard, type TeamData } from '@/components/v2/scoreboard';
-import { CompactScoreBar } from '@/components/v2/scoreboard/CompactScoreBar';
-import type { OverlayCrowdsourceProps } from '@/components/v2/scoreboard/overlayCrowdsource';
 import { cn } from '@/lib/utils';
+import { CompactScoreBar } from '@/components/v2/scoreboard/CompactScoreBar';
+import { Scoreboard, type TeamData } from '@/components/v2/scoreboard';
+import type { OverlayCrowdsourceProps } from '@/components/v2/scoreboard/overlayCrowdsource';
+import { Badge } from '@/components/v2/primitives';
 
-export type PortraitTab = 'games' | 'chat' | 'bookmarks' | 'plays';
+export type PortraitTab = 'chat' | 'bookmarks' | 'plays';
 
 export interface PortraitStreamLayoutProps {
   /** Video player + overlays (StreamPlayer, status overlays, bookmark controls, paywall) */
@@ -48,11 +47,12 @@ export interface PortraitStreamLayoutProps {
   playsCount?: number;
 
   /**
-   * The team schedule (or a game page's link back to it). Always mounted, even on another tab,
-   * so it can still move parents to the one live game; shown as the Games tab when available.
+   * The team schedule (or a game page's link back to it). Mounted but never shown here: it still
+   * moves parents to the one live game. Too tight to read under the video, so the Schedule tab
+   * opens the schedule page at scheduleHref instead.
    */
-  gamesContent?: ReactNode;
-  gamesAvailable?: boolean;
+  scheduleContent?: ReactNode;
+  scheduleHref?: string | null;
 
   /** External tab control (optional - for keyboard shortcut integration) */
   activeTab?: PortraitTab;
@@ -79,21 +79,18 @@ export function PortraitStreamLayout({
   playsContent,
   playsAvailable = false,
   playsCount = 0,
-  gamesContent,
-  gamesAvailable = false,
+  scheduleContent,
+  scheduleHref = null,
   activeTab: controlledTab,
   onTabChange,
 }: PortraitStreamLayoutProps) {
   const [internalTab, setInternalTab] = useState<PortraitTab>('chat');
   const [scoreboardExpanded, setScoreboardExpanded] = useState(false);
 
-  const requestedTab = controlledTab ?? internalTab;
+  const activeTab = controlledTab ?? internalTab;
   const setActiveTab = onTabChange ?? setInternalTab;
-  // With nothing on the schedule, a Games tab request falls back to the other tabs.
-  const activeTab: PortraitTab = requestedTab === 'games' && !gamesAvailable ? 'chat' : requestedTab;
-  const showingGames = activeTab === 'games';
 
-  const showTabs = gamesAvailable || chatEnabled || bookmarksAvailable || playsAvailable;
+  const showTabs = Boolean(scheduleHref) || chatEnabled || bookmarksAvailable || playsAvailable;
 
   return (
     <div className="flex flex-col h-[100dvh] bg-gradient-to-b from-black via-gray-900 to-black">
@@ -142,7 +139,7 @@ export function PortraitStreamLayout({
         </div>
       )}
 
-      {/* Tab bar: Games / Chat / Bookmarks / Plays */}
+      {/* Tab bar: Chat / Bookmarks */}
       {showTabs && (
         <div
           className={cn(
@@ -151,22 +148,6 @@ export function PortraitStreamLayout({
             'bg-[var(--fv-color-bg-secondary)]',
           )}
         >
-          {gamesAvailable && (
-            <button
-              type="button"
-              onClick={() => setActiveTab('games')}
-              className={cn(
-                'flex-1 flex items-center justify-center gap-2',
-                'text-sm font-medium transition-colors',
-                showingGames
-                  ? 'text-[var(--fv-color-primary-400,#60A5FA)] border-b-2 border-[var(--fv-color-primary-400,#60A5FA)]'
-                  : 'text-[var(--fv-color-text-muted)]',
-              )}
-              data-testid="portrait-tab-games"
-            >
-              Games
-            </button>
-          )}
           {chatEnabled && (
             <button
               type="button"
@@ -205,6 +186,22 @@ export function PortraitStreamLayout({
               )}
             </button>
           )}
+          {scheduleHref && (
+            <a
+              href={scheduleHref}
+              className={cn(
+                'flex-1 flex items-center justify-center gap-1.5',
+                'text-sm font-medium transition-colors',
+                'text-[var(--fv-color-text-muted)] active:text-[var(--fv-color-primary-400,#60A5FA)]',
+              )}
+              data-testid="portrait-tab-schedule"
+            >
+              <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor">
+                <path d="M6 2a1 1 0 0 1 1 1v1h6V3a1 1 0 1 1 2 0v1h1a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1V3a1 1 0 0 1 1-1Zm10 7H4v7h12V9Z" />
+              </svg>
+              Schedule
+            </a>
+          )}
           {playsAvailable && (
             <button
               type="button"
@@ -227,19 +224,9 @@ export function PortraitStreamLayout({
         </div>
       )}
 
-      {/* Games: always mounted, shown only on its tab */}
-      {gamesContent !== undefined && (
-        <div
-          className={cn('flex-1 min-h-0 overflow-y-auto', showingGames ? 'block' : 'hidden')}
-          data-testid="portrait-games-panel"
-        >
-          {gamesContent}
-        </div>
-      )}
-
       {/* Tab content — fills remaining space */}
-      <div className={cn('flex-1 min-h-0 flex-col', showingGames ? 'hidden' : 'flex')}>
-        {showingGames ? null : activeTab === 'chat' && chatEnabled ? (
+      <div className="flex-1 min-h-0 flex flex-col">
+        {activeTab === 'chat' && chatEnabled ? (
           chatContent
         ) : activeTab === 'bookmarks' && bookmarksAvailable ? (
           bookmarkContent
@@ -252,6 +239,12 @@ export function PortraitStreamLayout({
           </div>
         )}
       </div>
+
+      {scheduleContent !== undefined && (
+        <div className="hidden" data-testid="portrait-schedule-watcher">
+          {scheduleContent}
+        </div>
+      )}
 
       {/* Safe area bottom spacer */}
       <div className="shrink-0 pb-[env(safe-area-inset-bottom,0px)]" />

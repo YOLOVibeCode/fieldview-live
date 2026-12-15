@@ -74,7 +74,7 @@ import { useBookmarkMarkers } from '@/hooks/v2/useBookmarkMarkers';
 import { useViewerCount } from '@/hooks/useViewerCount';
 import { useVideoElementReady } from '@/hooks/useVideoElementReady';
 import { PortraitStreamLayout, type PortraitTab } from '@/components/v2/layout/PortraitStreamLayout';
-import { ScheduleSlotProvider, usePortraitScheduleTab } from '@/components/v2/schedule/ScheduleSlot';
+import { ScheduleSlotProvider, usePortraitScheduleSlot } from '@/components/v2/schedule/ScheduleSlot';
 import { PlayByPlayFeed } from '@/components/v2/plays/PlayByPlayFeed';
 import { WelcomeMessageBanner, isWelcomeDismissed } from '@/components/v2/WelcomeMessageBanner';
 import { NotifyMeForm } from '@/components/v2/NotifyMeForm';
@@ -256,7 +256,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
   const { isMobile, isTablet, isDesktop, isTouch, breakpoint, chatPosition, scoreboardPosition, orientation } = useResponsive();
   const [isMobileChatOpen, setIsMobileChatOpen] = useState(false);
   const [portraitActiveTab, setPortraitActiveTab] = useState<PortraitTab>('chat');
-  const portraitSchedule = usePortraitScheduleTab(setPortraitActiveTab);
+  const portraitSchedule = usePortraitScheduleSlot();
   const [welcomeBannerDismissed, setWelcomeBannerDismissed] = useState(false);
   const [showNotifyMe, setShowNotifyMe] = useState(false);
   const isPortrait = isMobile && orientation === 'portrait';
@@ -346,10 +346,10 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
       chatPanel.collapse();
       bookmarkPanel.collapse();
       setIsMobileChatOpen(false);
-      setPortraitActiveTab(portraitSchedule.defaultTab);
+      setPortraitActiveTab('chat');
     }
     layoutKeyRef.current = layoutKey;
-  }, [layoutKey, scoreboardPanel.collapse, chatPanel.collapse, bookmarkPanel.collapse, portraitSchedule.defaultTab]);
+  }, [layoutKey, scoreboardPanel.collapse, chatPanel.collapse, bookmarkPanel.collapse]);
 
   // Sync welcome banner dismissed state with localStorage when bootstrap changes
   useEffect(() => {
@@ -1330,15 +1330,15 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
             ) : undefined
           }
 
-          // The team schedule, or a game page's link back to it
-          gamesContent={
+          // The team schedule watches for a lone live game; its tab opens the schedule page
+          scheduleContent={
             children ? <ScheduleSlotProvider report={portraitSchedule.report}>{children}</ScheduleSlotProvider> : undefined
           }
-          gamesAvailable={portraitSchedule.gamesAvailable}
+          scheduleHref={portraitSchedule.scheduleHref}
 
           // Tab control
           activeTab={portraitActiveTab}
-          onTabChange={portraitSchedule.pickTab}
+          onTabChange={setPortraitActiveTab}
         />
 
         {/* Modals that must render outside the layout */}
