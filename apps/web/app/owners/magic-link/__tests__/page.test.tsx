@@ -62,6 +62,41 @@ describe('OwnerMagicLinkPage', () => {
     );
   });
 
+  it('signs in as the person the link was sent to, replacing an older sign-in on this device', async () => {
+    store.set('owner_token', 'jwt-other-account');
+    store.set('owner_token_expires', '2026-12-01T00:00:00.000Z');
+    window.location.hash = '#token=raw-token';
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          account: { id: 'acct-1' },
+          token: { token: 'jwt-owner', expiresAt: '2026-12-18T00:00:00.000Z' },
+        }),
+    });
+
+    render(<OwnerMagicLinkPage />);
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/owners/dashboard'));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem('owner_token')).toBe('jwt-owner');
+    expect(window.localStorage.getItem('owner_token_expires')).toBe('2026-12-18T00:00:00.000Z');
+  });
+
+  it('keeps the older sign-in when the link does not work', async () => {
+    store.set('owner_token', 'jwt-other-account');
+    window.location.hash = '#token=spent';
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: false,
+      json: () => Promise.resolve({ error: { message: 'This sign-in link is invalid or has expired.' } }),
+    });
+
+    render(<OwnerMagicLinkPage />);
+
+    await waitFor(() => expect(screen.getByTestId('error-magic-link')).toBeInTheDocument());
+    expect(window.localStorage.getItem('owner_token')).toBe('jwt-other-account');
+  });
+
   it('shows an error and a login link when the token is missing', async () => {
     render(<OwnerMagicLinkPage />);
 

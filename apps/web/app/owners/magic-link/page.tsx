@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
 
 import { ErrorBanner } from '@/components/v2/ErrorBanner';
 
@@ -28,11 +28,8 @@ export default function OwnerMagicLinkPage() {
       return;
     }
 
-    if (localStorage.getItem('owner_token')) {
-      router.replace('/owners/dashboard');
-      return;
-    }
-
+    // A fresh link always wins over whatever login this browser already holds: it may be
+    // expired or belong to another account. The old login stays if the link fails.
     if (!markMagicLinkStarted(token)) return;
 
     void (async () => {
