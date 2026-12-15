@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { apiRequest } from '@/lib/api-client';
 
+import { ScheduleSlotProvider } from '../ScheduleSlot';
 import { TeamSchedule } from '../TeamSchedule';
 
 const replace = vi.fn();
@@ -82,6 +83,97 @@ describe('TeamSchedule', () => {
     await show();
 
     expect(screen.queryByTestId('schedule-tchs')).not.toBeInTheDocument();
+  });
+
+  it("tells the phone layout where the schedule page is, so its Schedule tab can open it", async () => {
+    schedule({ upcoming: [game('rovers')] });
+    const report = vi.fn();
+    render(
+      <ScheduleSlotProvider report={report}>
+        <TeamSchedule parentSlug="tchs" />
+      </ScheduleSlotProvider>
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(report).toHaveBeenLastCalledWith('/direct/tchs/schedule');
+  });
+
+  it('offers no Schedule tab when the team has no games', async () => {
+    schedule({});
+    const report = vi.fn();
+    render(
+      <ScheduleSlotProvider report={report}>
+        <TeamSchedule parentSlug="tchs" />
+      </ScheduleSlotProvider>
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(report).not.toHaveBeenCalledWith('/direct/tchs/schedule');
+  });
+
+  it('links from under the video to the full schedule page', async () => {
+    schedule({ upcoming: [game('rovers')] });
+    await show();
+
+    expect(screen.getByTestId('link-full-schedule')).toHaveAttribute('href', '/direct/tchs/schedule');
+  });
+
+  it('on the schedule page, never moves the parent to a live game, and has no video', async () => {
+    schedule({ live: [game('rovers', { state: 'live', hasStream: true, score: { home: 1, away: 0 } })] });
+    render(<TeamSchedule parentSlug="tchs" variant="page" />);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(replace).not.toHaveBeenCalled();
+    expect(screen.getByTestId('link-watch-rovers')).toHaveAttribute('href', '/direct/tchs/rovers');
+    expect(screen.getByTestId('card-game-rovers')).toHaveTextContent('Watch');
+    expect(document.querySelector('video')).toBeNull();
+    expect(screen.queryByTestId('link-full-schedule')).not.toBeInTheDocument();
+  });
+
+  it('shows the empty message on the schedule page when there are no games', async () => {
+    schedule({});
+    render(<TeamSchedule parentSlug="tchs" variant="page" emptyState={<p data-testid="schedule-empty">None</p>} />);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(screen.getByTestId('schedule-empty')).toBeInTheDocument();
+  });
+
+  it('shows no score before a game starts, and the score once it has', async () => {
+    schedule({
+      upcoming: [game('rovers'), game('lions', { score: { home: 0, away: 0 } })],
+      past: [game('old', { state: 'past', score: { home: 3, away: 2 } })],
+    });
+    await show();
+
+    expect(screen.getByTestId('card-game-lions')).not.toHaveTextContent('0 – 0');
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('btn-show-past'));
+    });
+    await waitFor(() => expect(screen.getByTestId('card-game-old')).toHaveTextContent('3 – 2'));
+    expect(screen.getByTestId('card-game-old')).toHaveTextContent('Final');
+  });
+
+  it('groups games under their day', async () => {
+    schedule({
+      upcoming: [
+        game('a', { startsAt: '2099-03-01T16:00:00.000Z' }),
+        game('b', { startsAt: '2099-03-01T18:00:00.000Z' }),
+        game('c', { startsAt: '2099-03-01T19:00:00.000Z' }),
+        game('d', { startsAt: '2099-03-05T16:00:00.000Z' }),
+      ],
+    });
+    await show();
+
+    const days = Array.from(screen.getByTestId('list-upcoming').querySelectorAll('h3')).map((h) => h.textContent);
+    expect(days).toHaveLength(2);
   });
 
   it('sells the season pass from the team page', async () => {

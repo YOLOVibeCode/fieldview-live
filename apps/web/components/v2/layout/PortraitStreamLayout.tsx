@@ -3,7 +3,7 @@
 /**
  * PortraitStreamLayout - Mobile portrait layout for live streams
  *
- * Vertical stack: Video → CompactScoreBar → Tabbed Chat/Bookmarks
+ * Vertical stack: Video → CompactScoreBar → Tabbed Chat/Bookmarks (+ a Schedule tab that opens the schedule page)
  * Eliminates dead space below the video player.
  */
 
@@ -46,6 +46,14 @@ export interface PortraitStreamLayoutProps {
   playsAvailable?: boolean;
   playsCount?: number;
 
+  /**
+   * The team schedule (or a game page's link back to it). Mounted but never shown here: it still
+   * moves parents to the one live game. Too tight to read under the video, so the Schedule tab
+   * opens the schedule page at scheduleHref instead.
+   */
+  scheduleContent?: ReactNode;
+  scheduleHref?: string | null;
+
   /** External tab control (optional - for keyboard shortcut integration) */
   activeTab?: PortraitTab;
   onTabChange?: (tab: PortraitTab) => void;
@@ -71,6 +79,8 @@ export function PortraitStreamLayout({
   playsContent,
   playsAvailable = false,
   playsCount = 0,
+  scheduleContent,
+  scheduleHref = null,
   activeTab: controlledTab,
   onTabChange,
 }: PortraitStreamLayoutProps) {
@@ -80,7 +90,7 @@ export function PortraitStreamLayout({
   const activeTab = controlledTab ?? internalTab;
   const setActiveTab = onTabChange ?? setInternalTab;
 
-  const showTabs = chatEnabled || bookmarksAvailable || playsAvailable;
+  const showTabs = Boolean(scheduleHref) || chatEnabled || bookmarksAvailable || playsAvailable;
 
   return (
     <div className="flex flex-col h-[100dvh] bg-gradient-to-b from-black via-gray-900 to-black">
@@ -176,6 +186,22 @@ export function PortraitStreamLayout({
               )}
             </button>
           )}
+          {scheduleHref && (
+            <a
+              href={scheduleHref}
+              className={cn(
+                'flex-1 flex items-center justify-center gap-1.5',
+                'text-sm font-medium transition-colors',
+                'text-[var(--fv-color-text-muted)] active:text-[var(--fv-color-primary-400,#60A5FA)]',
+              )}
+              data-testid="portrait-tab-schedule"
+            >
+              <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor">
+                <path d="M6 2a1 1 0 0 1 1 1v1h6V3a1 1 0 1 1 2 0v1h1a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1V3a1 1 0 0 1 1-1Zm10 7H4v7h12V9Z" />
+              </svg>
+              Schedule
+            </a>
+          )}
           {playsAvailable && (
             <button
               type="button"
@@ -213,6 +239,12 @@ export function PortraitStreamLayout({
           </div>
         )}
       </div>
+
+      {scheduleContent !== undefined && (
+        <div className="hidden" data-testid="portrait-schedule-watcher">
+          {scheduleContent}
+        </div>
+      )}
 
       {/* Safe area bottom spacer */}
       <div className="shrink-0 pb-[env(safe-area-inset-bottom,0px)]" />
