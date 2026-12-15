@@ -58,6 +58,24 @@ describe('AuthEmailService', () => {
     });
   });
 
+  describe('Owner sign-in link email', () => {
+    it('puts the token in the URL fragment so logs never see it', () => {
+      const html = (service as any).buildOwnerSignInLinkHtml({
+        signInUrl: 'https://fieldview.live/owners/magic-link#token=abc123',
+        expiryMinutes: 15,
+      });
+      const text = (service as any).buildOwnerSignInLinkText({
+        signInUrl: 'https://fieldview.live/owners/magic-link#token=abc123',
+        expiryMinutes: 15,
+      });
+
+      expect(html).toContain('/owners/magic-link#token=abc123');
+      expect(text).toContain('/owners/magic-link#token=abc123');
+      expect(html).toContain('15 minutes');
+      expect(html).toContain('FieldView.Live');
+    });
+  });
+
   describe('Viewer Refresh Email Content', () => {
     it('should generate viewer refresh email with stream title', () => {
       const html = (service as any).buildViewerRefreshHtml({

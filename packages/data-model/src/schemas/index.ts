@@ -18,6 +18,7 @@ export * from './directStreamRegistration';
 export * from './directStreamAdmin';
 export * from './directStreamEvent';
 export * from './authSchemas';
+export * from './ownerMagicLink';
 export * from './dvrSchemas';
 export * from './ownerDirectStream';
 export * from './gameEvent';
