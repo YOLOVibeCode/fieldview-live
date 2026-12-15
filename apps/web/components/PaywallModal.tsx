@@ -22,6 +22,7 @@ import { apiClient, apiRequest } from '@/lib/api-client';
 import { getUserFriendlyMessage } from '@/lib/error-messages';
 import { LegalLinks } from '@/components/LegalLinks';
 import { ErrorBanner } from '@/components/v2/ErrorBanner';
+import { seasonEndLabel, type SeasonPassOffer } from '@/lib/season-pass';
 
 interface PaywallModalProps {
   slug: string;
@@ -37,6 +38,10 @@ interface PaywallModalProps {
   allowSavePayment?: boolean;
   /** When false, payments are blocked (coach not ready). Undefined means ready. */
   paymentsReady?: boolean;
+  /** The team page's season pass, offered next to the ticket. */
+  seasonPass?: SeasonPassOffer | null;
+  /** Sell only the season pass (the team page's "Season pass" card). */
+  seasonOnly?: boolean;
 }
 
 interface SavedPaymentMethod {
@@ -55,8 +60,12 @@ export function PaywallModal({
   paywallScope,
   paywallMessage,
   paymentsReady,
+  seasonPass,
+  seasonOnly,
 }: PaywallModalProps) {
   const canAcceptPayments = paymentsReady !== false;
+  const [choice, setChoice] = useState<'ticket' | 'season'>(seasonOnly ? 'season' : 'ticket');
+  const buyingSeason = Boolean(seasonPass) && (Boolean(seasonOnly) || choice === 'season');
   const [email, setEmail] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -71,7 +80,8 @@ export function PaywallModal({
   const [accessLinkSent, setAccessLinkSent] = useState(false);
   const [alreadyPaidEmail, setAlreadyPaidEmail] = useState<string | null>(null);
 
-  const priceDisplay = (priceInCents / 100).toFixed(2);
+  const usd = (cents: number) => (cents / 100).toFixed(2);
+  const priceDisplay = usd(priceInCents);
 
   // Check for a saved card when the email looks valid (informational badge only).
   useEffect(() => {
@@ -107,7 +117,10 @@ export function PaywallModal({
     try {
       const result = await apiRequest<{ purchaseId?: string; alreadyPaid?: boolean }>(
         `/api/direct/${slug}/checkout`,
-        { method: 'POST', body: JSON.stringify({ email, firstName, lastName }) }
+        {
+          method: 'POST',
+          body: JSON.stringify({ email, firstName, lastName, ...(buyingSeason ? { seasonPass: true } : {}) }),
+        }
       );
       if (result.alreadyPaid) {
         // This email already has access (paid on another device): the server
@@ -184,13 +197,18 @@ export function PaywallModal({
             </Button>
           </div>
           <CardDescription>
-            {paywallScope === 'game' ? (
+            {seasonOnly && seasonPass ? (
+              <span data-testid="paywall-season-note">
+                Season pass · <strong className="text-accent">${usd(seasonPass.priceInCents)}</strong> · every game
+                through {seasonEndLabel(seasonPass.endsAt)}
+              </span>
+            ) : paywallScope === 'game' ? (
               <span data-testid="paywall-scope-note">
-                This game only · <strong className="text-accent">${priceDisplay}</strong>
+                This game only · <strong className="text-accent">${usd(priceInCents)}</strong>
               </span>
             ) : (
               <>
-                One-time payment to access this stream: <strong className="text-accent">${priceDisplay}</strong>
+                One-time payment to access this stream: <strong className="text-accent">${usd(priceInCents)}</strong>
               </>
             )}
           </CardDescription>
@@ -211,13 +229,60 @@ export function PaywallModal({
             <ErrorBanner message={error} onDismiss={() => setError(null)} data-testid="error-paywall" />
           )}
 
+          {seasonPass && !alreadyPaidEmail && step === 'info' && (
+            <div className="space-y-2" data-testid="paywall-choice">
+              {!seasonOnly && (
+                <>
+                  <label
+                    data-testid="choice-ticket"
+                    className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-lg border border-outline p-3"
+                  >
+                    <input
+                      type="radio"
+                      name="paywall-choice"
+                      data-testid="input-choice-ticket"
+                      checked={choice === 'ticket'}
+                      onChange={() => setChoice('ticket')}
+                    />
+                    <span>
+                      {paywallScope === 'game' ? 'This game' : 'This stream'} · <strong>${usd(priceInCents)}</strong>
+                    </span>
+                  </label>
+                  <label
+                    data-testid="choice-season"
+                    className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-lg border border-outline p-3"
+                  >
+                    <input
+                      type="radio"
+                      name="paywall-choice"
+                      data-testid="input-choice-season"
+                      checked={choice === 'season'}
+                      onChange={() => setChoice('season')}
+                    />
+                    <span>
+                      Whole season{seasonPass.label ? ` (${seasonPass.label})` : ''} ·{' '}
+                      <strong>${usd(seasonPass.priceInCents)}</strong> · every game through{' '}
+                      {seasonEndLabel(seasonPass.endsAt)}
+                    </span>
+                  </label>
+                </>
+              )}
+              <p data-testid="paywall-season-credit-note" className="text-xs text-muted-foreground">
+                Tickets you already bought for this season&apos;s games count toward the season pass. Your price is shown
+                at checkout.
+              </p>
+            </div>
+          )}
+
           {alreadyPaidEmail && (
             <div
               data-testid="paywall-already-paid-sent"
               className="rounded-md border border-green-300 bg-green-50 p-4 text-sm text-green-900"
               role="status"
             >
-              <p className="font-medium">You already paid for this game.</p>
+              <p className="font-medium">
+                {buyingSeason ? 'You already have the season pass.' : 'You already paid for this game.'}
+              </p>
               <p className="mt-1">
                 We emailed your watch link to <strong>{alreadyPaidEmail}</strong>. Open it on this device to watch.
                 You were not charged again.
@@ -400,7 +465,7 @@ export function PaywallModal({
                     })();
                   }}
                 >
-                  Pay ${priceDisplay} securely
+                  {buyingSeason ? 'Pay securely' : `Pay $${priceDisplay} securely`}
                 </Button>
               ) : (
                 <p className="text-sm text-muted" data-testid="loading-paywall-payment">

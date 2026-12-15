@@ -267,6 +267,23 @@ describe('POST /api/webhooks/marketplace (event v1)', () => {
     expect(directStreamFindUnique).not.toHaveBeenCalled();
   });
 
+  it('keeps a season pass good until two hours after the season ends', async () => {
+    const seasonEnd = new Date(Date.now() + 80 * 24 * 60 * 60 * 1000);
+    getById.mockResolvedValue({
+      id: 'purchase_1',
+      status: 'created',
+      amountCents: 3500,
+      viewerId: 'v1',
+      directStreamId: 'ds_1',
+      directStreamEventId: null,
+      seasonPass: true,
+    });
+    directStreamFindUnique.mockResolvedValue({ seasonEndsAt: seasonEnd, scheduledStartAt: null, events: [] });
+    await send(v1('marketplace.purchase.paid'));
+    const [input] = fulfillPaidPurchase.mock.calls[0] as [{ accessUntil?: Date }];
+    expect(input.accessUntil?.getTime()).toBe(seasonEnd.getTime() + 2 * 60 * 60 * 1000);
+  });
+
   // Pay, back, Pay can create two Stripe sessions for one purchase. The parent
   // already has access from the first payment, so the second is given back.
   it('refunds a second payment for an already-paid purchase', async () => {

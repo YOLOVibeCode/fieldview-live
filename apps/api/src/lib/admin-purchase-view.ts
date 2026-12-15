@@ -25,6 +25,8 @@ export interface AdminPurchaseSource {
   directStream: { id: string; slug: string; title: string; ownerAccount?: Owner } | null;
   /** The game a one-game ticket was bought for; none for a team-wide ticket. */
   directStreamEvent?: { id: string; eventSlug: string; title: string } | null;
+  /** A season pass for the team page. */
+  seasonPass?: boolean;
 }
 
 export function formatAdminPurchase(p: AdminPurchaseSource) {
@@ -68,5 +70,6 @@ export function formatAdminPurchase(p: AdminPurchaseSource) {
     directStreamEvent: p.directStreamEvent
       ? { id: p.directStreamEvent.id, eventSlug: p.directStreamEvent.eventSlug, title: p.directStreamEvent.title }
       : null,
+    seasonPass: Boolean(p.seasonPass),
   };
 }

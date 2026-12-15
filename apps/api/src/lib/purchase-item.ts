@@ -13,10 +13,15 @@ export interface DirectPurchaseItem {
   pageKey: string;
 }
 
-type StreamRef = { slug: string; title: string };
+type StreamRef = { slug: string; title: string; seasonLabel?: string | null };
 type GameRef = { eventSlug: string; title: string };
 
-export function directPurchaseItem(stream: StreamRef, game?: GameRef | null): DirectPurchaseItem {
+/** A season pass opens the whole team page; a ticket opens its game, or the team page. */
+export function directPurchaseItem(stream: StreamRef, game?: GameRef | null, seasonPass = false): DirectPurchaseItem {
+  if (seasonPass) {
+    const label = stream.seasonLabel ? ` (${stream.seasonLabel})` : '';
+    return { title: `${stream.title} season pass${label}`, pageKey: stream.slug };
+  }
   return game
     ? { title: game.title || stream.title, pageKey: `${stream.slug}/${game.eventSlug}` }
     : { title: stream.title, pageKey: stream.slug };
@@ -26,8 +31,9 @@ export function directPurchaseItem(stream: StreamRef, game?: GameRef | null): Di
 export async function loadDirectPurchaseItem(purchase: {
   directStreamId?: string | null;
   directStreamEventId?: string | null;
+  seasonPass?: boolean | null;
 }): Promise<DirectPurchaseItem | null> {
-  if (purchase.directStreamEventId) {
+  if (purchase.directStreamEventId && !purchase.seasonPass) {
     const game = await prisma.directStreamEvent.findUnique({
       where: { id: purchase.directStreamEventId },
       select: { eventSlug: true, title: true, directStream: { select: { slug: true, title: true } } },
@@ -37,9 +43,9 @@ export async function loadDirectPurchaseItem(purchase: {
   if (purchase.directStreamId) {
     const stream = await prisma.directStream.findUnique({
       where: { id: purchase.directStreamId },
-      select: { slug: true, title: true },
+      select: { slug: true, title: true, seasonLabel: true },
     });
-    if (stream?.slug) return directPurchaseItem(stream);
+    if (stream?.slug) return directPurchaseItem(stream, null, Boolean(purchase.seasonPass));
   }
   return null;
 }
@@ -48,11 +54,12 @@ export async function loadDirectPurchaseItem(purchase: {
 export function viewerPurchaseItem(p: {
   directStream?: StreamRef | null;
   directStreamEvent?: GameRef | null;
+  seasonPass?: boolean | null;
   game?: { id: string; title: string } | null;
   channel?: { displayName: string } | null;
 }): { streamTitle: string; streamSlug: string | null; streamLink: string | null } {
   if (p.directStream) {
-    const item = directPurchaseItem(p.directStream, p.directStreamEvent);
+    const item = directPurchaseItem(p.directStream, p.directStreamEvent, Boolean(p.seasonPass));
     return { streamTitle: item.title, streamSlug: p.directStream.slug, streamLink: `/direct/${item.pageKey}` };
   }
   return {

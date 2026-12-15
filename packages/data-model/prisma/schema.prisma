@@ -198,6 +198,8 @@ model Purchase {
   eventId                   String? @db.Uuid // Added for event-scoped purchases
   directStreamId            String? @db.Uuid // 🆕 For DirectStream paywall purchases
   directStreamEventId       String? @db.Uuid // Set when bought for one game; null = the whole team page (older purchases)
+  seasonPass                Boolean @default(false) // A season pass: opens every game of the team page until the season ends
+  seasonCreditCents         Int     @default(0) // Game tickets already bought, taken off a season pass's price
   viewerId                  String  @db.Uuid
   amountCents               Int
   currency                  String  @default("USD")
@@ -681,6 +683,12 @@ model DirectStream {
   priceInCents     Int     @default(0) // Store as cents (499 = $4.99)
   paywallMessage   String? @db.VarChar(1000) // Max 1000 chars - admin custom message
   allowSavePayment Boolean @default(false) // Allow viewers to save payment info
+  // Season pass: one purchase opens every game until the season ends. Owners set it.
+  seasonPassEnabled      Boolean   @default(false)
+  seasonPassPriceInCents Int?
+  seasonStartsAt         DateTime? // Game tickets for games from here to seasonEndsAt count toward the pass
+  seasonEndsAt           DateTime? // The pass lasts until this (plus 2 hours)
+  seasonLabel            String?   @db.VarChar(80) // e.g. "2026–27 Soccer"
 
   // Admin authentication
   adminPassword String // Bcrypt-hashed password for admin access

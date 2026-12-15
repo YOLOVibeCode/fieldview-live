@@ -6,7 +6,10 @@
 'use client';
 
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+
+import { PaywallModal } from '@/components/PaywallModal';
+import { seasonEndLabel, type SeasonPassOffer } from '@/lib/season-pass';
 
 import { useTeamSchedule, type ScheduleGame } from './useTeamSchedule';
 
@@ -71,12 +74,43 @@ function GameCard({ game, highlight }: { game: ScheduleGame; highlight?: boolean
   );
 }
 
+/** The team page's season pass: one purchase for every game until the season ends. */
+function SeasonPassCard({ parentSlug, offer }: { parentSlug: string; offer: SeasonPassOffer }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div data-testid="card-season-pass" className="flex items-center justify-between gap-3 rounded-lg border p-3">
+      <span>
+        <strong>Season pass{offer.label ? ` (${offer.label})` : ''}</strong> · {usd(offer.priceInCents)} · every game
+        through {seasonEndLabel(offer.endsAt)}
+      </span>
+      <button
+        type="button"
+        data-testid="btn-buy-season-pass"
+        onClick={() => setOpen(true)}
+        className="min-h-[44px] rounded bg-primary px-3 py-1 text-sm text-primary-foreground"
+      >
+        Buy
+      </button>
+      <PaywallModal
+        slug={parentSlug}
+        isOpen={open}
+        onClose={() => setOpen(false)}
+        onSuccess={() => setOpen(false)}
+        priceInCents={0}
+        seasonPass={offer}
+        seasonOnly
+      />
+    </div>
+  );
+}
+
 export function TeamSchedule({ parentSlug }: { parentSlug: string }) {
   const schedule = useTeamSchedule(parentSlug);
   const router = useRouter();
   const wantsAll = Boolean(useSearchParams()?.get('all'));
   const sentinel = useRef<HTMLLIElement | null>(null);
-  const { loaded, live, upcoming, past, hasPast, pastOpen, pastHasMore, loadingPast, loadMorePast } = schedule;
+  const { loaded, live, upcoming, past, hasPast, pastOpen, pastHasMore, loadingPast, loadMorePast, seasonPass } =
+    schedule;
 
   // One game is on and watchable: take the parent straight to it.
   const onlyLive = live.length === 1 && live[0]!.state === 'live' ? live[0]! : null;
@@ -95,7 +129,7 @@ export function TeamSchedule({ parentSlug }: { parentSlug: string }) {
     return () => observer.disconnect();
   }, [pastOpen, pastHasMore, loadMorePast, past.length]);
 
-  if (!loaded || (live.length === 0 && upcoming.length === 0 && !hasPast)) return null;
+  if (!loaded || (live.length === 0 && upcoming.length === 0 && !hasPast && !seasonPass)) return null;
 
   const [next, ...rest] = upcoming;
   const nextIsHighlighted = live.length === 0 && next !== undefined;
@@ -103,6 +137,8 @@ export function TeamSchedule({ parentSlug }: { parentSlug: string }) {
 
   return (
     <section data-testid={`schedule-${parentSlug}`} className="mx-auto w-full max-w-3xl space-y-4 p-4">
+      {seasonPass && <SeasonPassCard parentSlug={parentSlug} offer={seasonPass} />}
+
       {live.length > 0 && (
         <div data-testid="section-live">
           <h2 className="mb-2 text-lg font-semibold">{live.length > 1 ? 'On now: pick a game' : 'On now'}</h2>

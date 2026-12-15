@@ -60,4 +60,14 @@ describe('formatAdminPurchase', () => {
     });
     expect(row.directStreamEvent).toBeNull();
   });
+
+  it('marks a season pass', () => {
+    const row = formatAdminPurchase({
+      ...base,
+      directStream: { id: 'ds-1', slug: 'tchs', title: 'TCHS Soccer' },
+      seasonPass: true,
+    });
+    expect(row.seasonPass).toBe(true);
+    expect(formatAdminPurchase(base).seasonPass).toBe(false);
+  });
 });

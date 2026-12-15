@@ -36,6 +36,7 @@ import { resolvePaywall } from '../lib/paywall-state';
 import { assertOwnerMayChangePayments, ownerLoginForStream } from '../lib/owner-stream-access';
 import { checkStreamAccess, streamAccessCredentials } from '../lib/stream-entitlement';
 import { claimWatchLinkSend, emailDirectWatchLink, findActiveDirectEntitlement } from '../lib/direct-watch-link';
+import { findActiveSeasonPass, seasonPassOffer } from '../lib/season-pass';
 import { accessLinkRateLimit } from '../middleware/rateLimit';
 import { parseDirectKey, rewriteHierarchicalDirectPath } from '../lib/direct-slug';
 import { resolveMuxStreamType } from '../lib/mux-stream-type';
@@ -194,8 +195,10 @@ router.get(
             paymentsConnectedAt: true,
           },
         });
-        const paymentsReady = !paywall.active
-          || (ownerPaymentsFields ? getOwnerPaymentsReadiness(ownerPaymentsFields).ready : false);
+        const ownerReady = ownerPaymentsFields ? getOwnerPaymentsReadiness(ownerPaymentsFields).ready : false;
+        const paymentsReady = !paywall.active || ownerReady;
+        // The team page's season pass, sold here and on every game, while the coach can take payments.
+        const seasonPass = ownerReady ? seasonPassOffer(directStream) : null;
 
         const responseData: any = {
           slug: isEvent ? key : directStream.slug,
@@ -210,6 +213,7 @@ router.get(
           priceInCents: paywall.priceInCents,
           paywallScope: paywall.scope,
           paymentsReady,
+          seasonPass,
           paywallMessage: paywall.message,
           allowSavePayment: directStream.allowSavePayment,
           scoreboardEnabled: isEvent ? (directStreamEvent?.scoreboardEnabled ?? directStream.scoreboardEnabled) : directStream.scoreboardEnabled,
@@ -930,7 +934,7 @@ router.post(
           throw new BadRequestError('Invalid request', validation.error.errors.map((e: any) => `${e.path.join('.')}: ${e.message}`).join(', '));
         }
 
-        const { email, firstName, lastName, phone, returnUrl } = validation.data;
+        const { email, firstName, lastName, phone, returnUrl, seasonPass } = validation.data;
 
         // A parent who already paid for this stream (on another device, or after
         // losing the tab) gets their watch link by email instead of a second charge.
@@ -955,12 +959,18 @@ router.post(
           gameId = game.id;
           gameTitle = game.title;
         }
-        const existingAccess = paidStream ? await findActiveDirectEntitlement(paidStream.id, email, gameId) : null;
+        // A season pass is only "already paid" by a season pass; a game ticket counts toward it.
+        const existingAccess = !paidStream
+          ? null
+          : seasonPass
+            ? await findActiveSeasonPass(prisma, paidStream.id, email)
+            : await findActiveDirectEntitlement(paidStream.id, email, gameId);
         if (paidStream && existingAccess) {
           if (claimWatchLinkSend(paidStream.id, email)) {
             await emailDirectWatchLink({
-              pageKey,
-              streamTitle: gameTitle || paidStream.title,
+              // A pass opens the whole team page, so its link goes there.
+              pageKey: seasonPass ? parentSlug : pageKey,
+              streamTitle: seasonPass ? `the ${paidStream.title} season pass` : gameTitle || paidStream.title,
               email,
               tokenId: existingAccess.tokenId,
             });
@@ -979,7 +989,8 @@ router.post(
           firstName,
           lastName,
           phone,
-          returnUrl
+          returnUrl,
+          ...(seasonPass ? [{ seasonPass: true }] : []),
         );
 
         logger.info({

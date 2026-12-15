@@ -12,6 +12,8 @@ export const DirectStreamCheckoutSchema = z.object({
   lastName: z.string().min(1, 'Last name required').max(50, 'Last name too long'),
   phone: z.string().optional(),
   returnUrl: z.string().url('Invalid return URL').optional(),
+  /** Buy the team page's season pass instead of a ticket for this page. */
+  seasonPass: z.boolean().optional(),
 });
 
 export type DirectStreamCheckout = z.infer<typeof DirectStreamCheckoutSchema>;

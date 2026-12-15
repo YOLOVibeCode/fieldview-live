@@ -25,7 +25,7 @@ function app(): Express {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  list.mockResolvedValue({ games: [], nextCursor: null });
+  list.mockResolvedValue({ games: [], nextCursor: null, seasonPass: null });
 });
 
 describe('GET /api/public/direct/:slug/games', () => {
@@ -33,7 +33,7 @@ describe('GET /api/public/direct/:slug/games', () => {
     const res = await request(app()).get('/api/public/direct/tchs/games');
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ games: [], nextCursor: null });
+    expect(res.body).toEqual({ games: [], nextCursor: null, seasonPass: null });
     expect(list).toHaveBeenCalledWith(expect.anything(), 'tchs', expect.objectContaining({ section: 'upcoming' }));
   });
 

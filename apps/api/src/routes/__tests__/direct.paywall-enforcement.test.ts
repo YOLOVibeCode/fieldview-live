@@ -381,6 +381,92 @@ describe('POST /api/direct/:slug/checkout — never charge a parent who already 
   });
 });
 
+describe('GET /api/direct/:slug/bootstrap — the season pass offer', () => {
+  const seasonEnd = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000);
+  const withPass = (over: Record<string, unknown> = {}) =>
+    paywalledStream({
+      paywallEnabled: false,
+      priceInCents: 0,
+      seasonPassEnabled: true,
+      seasonPassPriceInCents: 5000,
+      seasonStartsAt: null,
+      seasonEndsAt: seasonEnd,
+      seasonLabel: '2026–27 Soccer',
+      ...over,
+    });
+
+  it('offers the pass on the team page and its game pages when the coach can take payments', async () => {
+    ownerFindUnique.mockResolvedValue(storeReadyOwner);
+    dsFindUnique.mockResolvedValue(withPass());
+    eventFindUnique.mockResolvedValue({ id: 'ev-1', eventSlug: 'game-1', status: 'active', title: 'G', paywallEnabled: true, priceInCents: 700 });
+
+    for (const path of ['/api/direct/paid-stream/bootstrap', '/api/direct/paid-stream/game-1/bootstrap']) {
+      const res = await request(app()).get(path);
+      expect(res.body.seasonPass).toEqual({
+        priceInCents: 5000,
+        startsAt: null,
+        endsAt: seasonEnd.toISOString(),
+        label: '2026–27 Soccer',
+      });
+    }
+  });
+
+  it('offers nothing when the coach cannot take payments, or there is no pass', async () => {
+    ownerFindUnique.mockResolvedValue(unreadyOwner);
+    dsFindUnique.mockResolvedValue(withPass());
+    expect((await request(app()).get('/api/direct/paid-stream/bootstrap')).body.seasonPass).toBeNull();
+
+    ownerFindUnique.mockResolvedValue(storeReadyOwner);
+    dsFindUnique.mockResolvedValue(withPass({ seasonPassEnabled: false }));
+    expect((await request(app()).get('/api/direct/paid-stream/bootstrap')).body.seasonPass).toBeNull();
+  });
+});
+
+describe('POST /api/direct/:slug/checkout — the season pass', () => {
+  // Its own address: the watch-link email goes out at most once per 5 minutes per address.
+  const buyer = { email: 'Season@Example.com', firstName: 'Pat', lastName: 'Parent', seasonPass: true };
+
+  it('emails the watch link, to the team page, to a parent who already has the pass', async () => {
+    dsFindUnique.mockResolvedValue(paywalledStream());
+    eventFindUnique.mockResolvedValue({ id: 'ev-1', title: 'TCHS vs Rovers' });
+    viewerFindMany.mockResolvedValue([{ id: 'viewer-1' }]);
+    entFindFirst.mockResolvedValue({ tokenId: 'tok-pass' });
+
+    const res = await request(app()).post('/api/direct/paid-stream/game-1/checkout').send(buyer);
+
+    expect(res.body).toEqual({ alreadyPaid: true });
+    expect(createDirectStreamCheckout).not.toHaveBeenCalled();
+    expect(entFindFirst.mock.calls[0][0].where.purchase).toEqual({
+      viewerId: { in: ['viewer-1'] },
+      directStreamId: 'ds-paid',
+      seasonPass: true,
+    });
+    const text = sendEmail.mock.calls[0][0].text as string;
+    expect(text).toContain('/direct/paid-stream?access=tok-pass');
+    expect(text).toContain('season pass');
+  });
+
+  it("a game ticket doesn't stop a parent buying the pass", async () => {
+    dsFindUnique.mockResolvedValue(paywalledStream());
+    viewerFindMany.mockResolvedValue([{ id: 'viewer-1' }]);
+    entFindFirst.mockResolvedValue(null);
+    createDirectStreamCheckout.mockResolvedValue({ purchaseId: 'purchase-pass', checkoutUrl: 'https://x/checkout' });
+
+    const res = await request(app()).post('/api/direct/paid-stream/checkout').send(buyer);
+
+    expect(res.body.purchaseId).toBe('purchase-pass');
+    expect(createDirectStreamCheckout).toHaveBeenCalledWith(
+      'paid-stream',
+      'Season@Example.com',
+      'Pat',
+      'Parent',
+      undefined,
+      undefined,
+      { seasonPass: true },
+    );
+  });
+});
+
 describe('one game at a time', () => {
   const game = (over: Record<string, unknown> = {}) => ({
     id: 'ev-1',
