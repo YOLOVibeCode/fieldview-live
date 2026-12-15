@@ -64,6 +64,8 @@ async function findOrCreateBoard(stream: DirectStream, event: DirectStreamEvent 
       awayTeamName: event?.scoreboardAwayTeam ?? stream.scoreboardAwayTeam ?? 'Away',
       homeJerseyColor: event?.scoreboardHomeColor ?? stream.scoreboardHomeColor ?? '#003366',
       awayJerseyColor: event?.scoreboardAwayColor ?? stream.scoreboardAwayColor ?? '#CC0000',
+      homeHighlightColor: event?.scoreboardHomeAccentColor ?? stream.scoreboardHomeAccentColor ?? null,
+      awayHighlightColor: event?.scoreboardAwayAccentColor ?? stream.scoreboardAwayAccentColor ?? null,
       homeScore: 0,
       awayScore: 0,
       clockMode: 'stopped',

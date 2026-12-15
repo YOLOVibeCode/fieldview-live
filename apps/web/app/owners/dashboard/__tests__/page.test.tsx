@@ -27,6 +27,7 @@ vi.mock('@/lib/api-client', () => ({
     ownerLedger: vi.fn(),
     ownerTextCommands: vi.fn(),
     ownerDirectStreams: vi.fn(),
+    ownerTeam: vi.fn(),
   },
 }));
 
@@ -34,6 +35,7 @@ const getPaymentsStatus = vi.mocked(apiClient.ownerPaymentsStatus);
 const getLedger = vi.mocked(apiClient.ownerLedger);
 const getTextCommands = vi.mocked(apiClient.ownerTextCommands);
 const getDirectStreams = vi.mocked(apiClient.ownerDirectStreams);
+const getTeam = vi.mocked(apiClient.ownerTeam);
 const writeText = vi.fn<[string], Promise<void>>();
 
 const store = new Map<string, string>();
@@ -110,6 +112,10 @@ describe('OwnerDashboardPage text commands card', () => {
       totals: { grossCents: 0, platformFeeCents: 0, ownerNetCents: 0 },
     } as Awaited<ReturnType<typeof apiClient.ownerLedger>>);
     getDirectStreams.mockResolvedValue({ streams: [] });
+    getTeam.mockResolvedValue({
+      you: { id: 'u1', email: 'coach@example.com', role: 'owner_admin', level: 'owner' },
+      members: [],
+    });
   });
 
   it('shows the card, with a way in, to an account that has text commands', async () => {
@@ -328,5 +334,57 @@ describe('OwnerDashboardPage direct streams card', () => {
 
     expect(replace).toHaveBeenCalledWith('/owners/login');
     expect(getDirectStreams).not.toHaveBeenCalled();
+  });
+});
+
+describe('OwnerDashboardPage team and roles', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    store.clear();
+    localStorage.setItem('owner_token', 'owner-jwt');
+    localStorage.setItem('owner_token_expires', new Date(Date.now() + 3_600_000).toISOString());
+    getPaymentsStatus.mockRejectedValue(new Error('no payments state in this test'));
+    getLedger.mockResolvedValue({
+      totals: { grossCents: 0, platformFeeCents: 0, ownerNetCents: 0 },
+    } as Awaited<ReturnType<typeof apiClient.ownerLedger>>);
+    getDirectStreams.mockResolvedValue({ streams: [] });
+    getTextCommands.mockResolvedValue(textCommands(false));
+  });
+
+  it('gives an owner the team card, payments and earnings', async () => {
+    getTeam.mockResolvedValue({
+      you: { id: 'u1', email: 'coach@example.com', role: 'owner_admin', level: 'owner' },
+      members: [],
+    });
+
+    await renderDashboard();
+
+    expect(screen.getByTestId('link-team')).toHaveAttribute('href', '/owners/team');
+    expect(screen.getByTestId('card-payments')).toBeInTheDocument();
+    expect(screen.getByTestId('card-earnings')).toBeInTheDocument();
+  });
+
+  it('gives a manager the team card, but not payments or earnings, and never asks for earnings', async () => {
+    getTeam.mockResolvedValue({
+      you: { id: 'u2', email: 'helper@example.com', role: 'owner_manager', level: 'manager' },
+      members: [],
+    });
+
+    await renderDashboard();
+
+    expect(screen.getByTestId('link-team')).toBeInTheDocument();
+    expect(screen.queryByTestId('card-payments')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('card-earnings')).not.toBeInTheDocument();
+    expect(getLedger).not.toHaveBeenCalled();
+    expect(screen.getByTestId('card-direct-streams')).toBeInTheDocument();
+  });
+
+  it('keeps the owner view when the role cannot be read', async () => {
+    getTeam.mockRejectedValue(new Error('offline'));
+
+    await renderDashboard();
+
+    expect(screen.getByTestId('card-payments')).toBeInTheDocument();
+    expect(screen.getByTestId('card-earnings')).toBeInTheDocument();
   });
 });

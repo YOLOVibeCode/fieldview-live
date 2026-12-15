@@ -29,6 +29,9 @@ vi.mock('@/lib/prisma', () => ({
     directStream: {
       findUnique: vi.fn(),
     },
+    directStreamEvent: {
+      findUnique: vi.fn(),
+    },
     purchase: {
       findFirst: vi.fn(),
     },
@@ -361,6 +364,7 @@ describe('PaymentService - Recipient Field Assignment', () => {
       channelId: null,
       eventId: null,
       directStreamId: directStream.id,
+      directStreamEventId: null,
       viewerId: viewer.id,
       amountCents: 1000,
       currency: 'USD',
@@ -381,7 +385,18 @@ describe('PaymentService - Recipient Field Assignment', () => {
       refundedAt: null,
     };
 
+    const gameFindUnique = prisma.directStreamEvent.findUnique as ReturnType<typeof vi.fn>;
+    const game = (over: Record<string, unknown> = {}) => ({
+      id: 'game-1',
+      status: 'active',
+      paywallEnabled: null,
+      priceInCents: null,
+      paywallMessage: null,
+      ...over,
+    });
+
     beforeEach(() => {
+      gameFindUnique.mockReset();
       (prisma.directStream.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(directStream);
       vi.mocked(mockViewerIdentityReader.getByEmail).mockResolvedValue(null);
       vi.mocked(mockViewerIdentityWriter.create).mockResolvedValue(viewer);
@@ -433,6 +448,7 @@ describe('PaymentService - Recipient Field Assignment', () => {
     });
 
     it('checks out an event page against its parent stream and returns to the event', async () => {
+      gameFindUnique.mockResolvedValue(game());
       const result = await paymentService.createDirectStreamCheckout(
         'paid-stream/game-1',
         viewer.email!,
@@ -444,6 +460,82 @@ describe('PaymentService - Recipient Field Assignment', () => {
       );
       expect(result.purchaseId).toBe(purchase.id);
       expect(decodeURIComponent(result.checkoutUrl)).toContain('/direct/paid-stream/game-1');
+    });
+
+    describe('for one game', () => {
+      const buy = (slug = 'paid-stream/game-1') =>
+        paymentService.createDirectStreamCheckout(slug, viewer.email!, 'Buy', 'Er');
+
+      it("charges the game's own price and records the game on the purchase", async () => {
+        gameFindUnique.mockResolvedValue(game({ paywallEnabled: true, priceInCents: 500 }));
+
+        await buy();
+
+        expect(vi.mocked(mockPurchaseWriter.create).mock.calls[0][0]).toMatchObject({
+          directStreamId: directStream.id,
+          directStreamEventId: 'game-1',
+          amountCents: 500,
+        });
+      });
+
+      it('charges the team price when the game says nothing about price', async () => {
+        gameFindUnique.mockResolvedValue(game());
+
+        await buy();
+
+        expect(vi.mocked(mockPurchaseWriter.create).mock.calls[0][0]).toMatchObject({
+          directStreamEventId: 'game-1',
+          amountCents: directStream.priceInCents,
+        });
+      });
+
+      it('sells a paid game on a team page that is free', async () => {
+        (prisma.directStream.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
+          ...directStream,
+          paywallEnabled: false,
+          priceInCents: 0,
+        });
+        gameFindUnique.mockResolvedValue(game({ paywallEnabled: true, priceInCents: 700 }));
+
+        await buy();
+
+        expect(vi.mocked(mockPurchaseWriter.create).mock.calls[0][0]).toMatchObject({ amountCents: 700 });
+      });
+
+      it('refuses to charge for a free game, even on a paid team page', async () => {
+        gameFindUnique.mockResolvedValue(game({ paywallEnabled: false }));
+
+        await expect(buy()).rejects.toThrow(/Paywall not enabled/);
+        expect(mockPurchaseWriter.create).not.toHaveBeenCalled();
+      });
+
+      it('refuses a game that is not there or is no longer on the schedule', async () => {
+        gameFindUnique.mockResolvedValue(null);
+        await expect(buy()).rejects.toThrow(/not found/i);
+
+        gameFindUnique.mockResolvedValue(game({ status: 'archived' }));
+        await expect(buy()).rejects.toThrow(/not found/i);
+      });
+
+      it("reuses an open purchase only for the same game", async () => {
+        vi.mocked(mockViewerIdentityReader.getByEmail).mockResolvedValue(viewer);
+        gameFindUnique.mockResolvedValue(game());
+
+        await buy();
+
+        expect((prisma.purchase.findFirst as ReturnType<typeof vi.fn>).mock.calls[0][0].where).toMatchObject({
+          directStreamEventId: 'game-1',
+        });
+      });
+
+      it('buys the whole team page when checked out from the team page', async () => {
+        await buy('paid-stream');
+
+        expect(vi.mocked(mockPurchaseWriter.create).mock.calls[0][0]).toMatchObject({ directStreamEventId: null });
+        expect((prisma.purchase.findFirst as ReturnType<typeof vi.fn>).mock.calls[0][0].where).toMatchObject({
+          directStreamEventId: null,
+        });
+      });
     });
 
     it('throws with /owners/payments message for unconnected owner', async () => {

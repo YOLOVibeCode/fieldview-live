@@ -1,8 +1,19 @@
 import type { AdminPurchaseListItem } from '@/lib/api-client';
 
-/** What a purchase was for, for the admin list. Paid games (DirectStream) have no game. */
+/**
+ * What a purchase was for, for the admin list. Team page purchases have no game:
+ * a one-game ticket names its game, a team-wide ticket its team page.
+ */
 export function purchaseItemLabel(
-  p: Pick<AdminPurchaseListItem, 'game'> & Partial<Pick<AdminPurchaseListItem, 'directStream' | 'channel' | 'event'>>,
+  p: Pick<AdminPurchaseListItem, 'game'> &
+    Partial<Pick<AdminPurchaseListItem, 'directStream' | 'directStreamEvent' | 'channel' | 'event'>>,
 ): string {
-  return p.game?.title ?? p.directStream?.title ?? p.channel?.displayName ?? p.event?.canonicalPath ?? '—';
+  return (
+    p.game?.title ??
+    p.directStreamEvent?.title ??
+    p.directStream?.title ??
+    p.channel?.displayName ??
+    p.event?.canonicalPath ??
+    '—'
+  );
 }

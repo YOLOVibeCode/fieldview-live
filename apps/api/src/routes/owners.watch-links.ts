@@ -16,7 +16,7 @@ import { z } from 'zod';
 
 import { BadRequestError, NotFoundError, ForbiddenError } from '../lib/errors';
 import { prisma } from '../lib/prisma';
-import { requireOwnerAuth, type AuthRequest } from '../middleware/auth';
+import { forbidManagerMoneyFields, requireOwnerAuth, type AuthRequest } from '../middleware/auth';
 import { validateRequest } from '../middleware/validation';
 import { WatchLinkRepository } from '../repositories/implementations/WatchLinkRepository';
 
@@ -143,6 +143,7 @@ router.post(
 router.post(
   '/me/watch-links/orgs/:orgShortName/channels',
   requireOwnerAuth,
+  forbidManagerMoneyFields,
   validateRequest({ body: CreateWatchChannelSchema }),
   (req: AuthRequest, res, next) => {
     void (async () => {
@@ -195,6 +196,7 @@ router.post(
 router.patch(
   '/me/watch-links/orgs/:orgShortName/channels/:teamSlug/settings',
   requireOwnerAuth,
+  forbidManagerMoneyFields,
   validateRequest({ body: UpdateWatchChannelSchema }),
   (req: AuthRequest, res, next) => {
     void (async () => {

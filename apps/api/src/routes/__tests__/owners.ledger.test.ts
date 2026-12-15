@@ -6,12 +6,19 @@ import { AppError, formatErrorResponse } from '../../lib/errors';
 import { prisma } from '../../lib/prisma';
 import { createOwnersLedgerRouter } from '../owners.ledger';
 
-vi.mock('../../middleware/auth', () => ({
-  requireOwnerAuth: (req: Request & { ownerAccountId?: string }, _res: Response, next: NextFunction) => {
-    req.ownerAccountId = 'owner-1';
-    next();
-  },
-}));
+const who = vi.hoisted(() => ({ role: 'owner_admin' as string }));
+
+vi.mock('../../middleware/auth', async () => {
+  const actual = await vi.importActual<typeof import('../../middleware/auth')>('../../middleware/auth');
+  return {
+    ...actual,
+    requireOwnerAuth: (req: Request & { ownerAccountId?: string; ownerRole?: string }, _res: Response, next: NextFunction) => {
+      req.ownerAccountId = 'owner-1';
+      req.ownerRole = who.role;
+      next();
+    },
+  };
+});
 
 vi.mock('../../lib/prisma', () => ({
   prisma: {
@@ -92,4 +99,21 @@ describe('GET /api/owners/me/ledger', () => {
       ownerNetCents: 0,
     });
   });
+});
+
+describe('who may see earnings', () => {
+  it.each([['/api/owners/me/ledger'], ['/api/owners/me/balance'], ['/api/owners/me/transparency']])(
+    'refuses a manager on %s and reads nothing',
+    async (path) => {
+      who.role = 'owner_manager';
+      try {
+        const res = await request(app()).get(path);
+
+        expect(res.status).toBe(403);
+        expect(purchaseFindMany).not.toHaveBeenCalled();
+      } finally {
+        who.role = 'owner_admin';
+      }
+    },
+  );
 });

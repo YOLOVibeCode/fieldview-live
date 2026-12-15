@@ -17,7 +17,7 @@ import { z } from 'zod';
 import { NotFoundError, UnauthorizedError } from '../lib/errors';
 import { logger } from '../lib/logger';
 import { prisma } from '../lib/prisma';
-import { requireOwnerAuth, type AuthRequest } from '../middleware/auth';
+import { forbidManagerMoneyFields, requireOwnerAuth, type AuthRequest } from '../middleware/auth';
 import { validateRequest } from '../middleware/validation';
 import { OwnerDirectStreamRepository } from '../repositories/OwnerDirectStreamRepository';
 import { OwnerDirectStreamService } from '../services/OwnerDirectStreamService';
@@ -107,6 +107,7 @@ export function setOwnerDirectStreamService(service: OwnerDirectStreamService): 
 router.post(
   '/direct-streams',
   requireOwnerAuth,
+  forbidManagerMoneyFields,
   validateRequest({ body: CreateOwnerDirectStreamSchema }),
   (req: AuthRequest, res, next) => {
     void (async () => {
@@ -229,6 +230,7 @@ router.get(
 router.patch(
   '/direct-streams/:id',
   requireOwnerAuth,
+  forbidManagerMoneyFields,
   validateRequest({ body: UpdateOwnerDirectStreamSchema }),
   (req: AuthRequest, res, next) => {
     void (async () => {

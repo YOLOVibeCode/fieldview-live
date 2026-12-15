@@ -42,4 +42,22 @@ describe('formatAdminPurchase', () => {
     expect(row.directStream).toBeNull();
     expect(row.recipientIdentity).toBe('owner@example.com');
   });
+
+  it('names the game a one-game ticket was bought for', () => {
+    const row = formatAdminPurchase({
+      ...base,
+      directStream: { id: 'ds-1', slug: 'tchs', title: 'TCHS Soccer', ownerAccount: { contactEmail: 'coach@example.com' } },
+      directStreamEvent: { id: 'ev-1', eventSlug: '20261220-rival', title: 'TCHS vs Rival' },
+    });
+    expect(row.directStreamEvent).toEqual({ id: 'ev-1', eventSlug: '20261220-rival', title: 'TCHS vs Rival' });
+    expect(row.directStream).toEqual({ id: 'ds-1', slug: 'tchs', title: 'TCHS Soccer' });
+  });
+
+  it('has no game for a team-wide ticket', () => {
+    const row = formatAdminPurchase({
+      ...base,
+      directStream: { id: 'ds-1', slug: 'tchs', title: 'TCHS Soccer' },
+    });
+    expect(row.directStreamEvent).toBeNull();
+  });
 });

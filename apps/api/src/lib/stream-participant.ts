@@ -50,7 +50,7 @@ export interface ParticipantContext {
     | 'allowViewerNameEdit'
     | 'allowAnonymousScoreEdit'
   > & { allowViewerReporting?: boolean };
-  event?: Pick<DirectStreamEvent, 'chatEnabled' | 'paywallEnabled' | 'allowViewerScoreEdit' | 'allowViewerNameEdit'> | null;
+  event?: Pick<DirectStreamEvent, 'id' | 'chatEnabled' | 'paywallEnabled' | 'allowViewerScoreEdit' | 'allowViewerNameEdit'> | null;
 }
 
 type RequestLike = {
@@ -91,8 +91,9 @@ export function crowdAllows(ctx: ParticipantContext, action: CrowdAction): boole
   return event?.allowViewerScoreEdit ?? stream.allowViewerScoreEdit;
 }
 
+/** A game decides for itself; where it says nothing it follows the team page. */
 export function isPaywalled(ctx: ParticipantContext): boolean {
-  return ctx.stream.paywallEnabled || ctx.event?.paywallEnabled === true;
+  return ctx.event?.paywallEnabled ?? ctx.stream.paywallEnabled;
 }
 
 /** A signed viewer token for this stream, or null. Throws on a token that is forged, expired or for another stream. */
@@ -117,10 +118,14 @@ export async function requirePaidAccess(
   accessToken?: string | null,
 ): Promise<void> {
   if (!isPaywalled(ctx)) return;
-  const decision = await checkStreamAccess(ctx.stream, {
-    accessToken: accessToken ?? streamAccessCredentials(req).accessToken,
-    adminToken: null,
-  });
+  const decision = await checkStreamAccess(
+    ctx.stream,
+    {
+      accessToken: accessToken ?? streamAccessCredentials(req).accessToken,
+      adminToken: null,
+    },
+    ctx.event ?? null,
+  );
   if (!decision.granted) {
     throw new ForbiddenError('Buy a ticket for this game to take part.', { reason: 'payment_required' });
   }

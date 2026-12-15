@@ -10,6 +10,9 @@
 
 import { DirectStreamPageBase, type DirectStreamPageConfig } from '@/components/DirectStreamPageBase';
 import { notFound, redirect } from 'next/navigation';
+import { Suspense } from 'react';
+
+import { TeamSchedule } from '@/components/v2/schedule/TeamSchedule';
 
 interface DirectStreamEventPageProps {
   params: {
@@ -60,7 +63,13 @@ export default function DirectStreamEventPage({ params }: DirectStreamEventPageP
       sharePath: `fieldview.live/direct/${slug}/`,
     };
     
-    return <DirectStreamPageBase config={config} />;
+    return (
+      <DirectStreamPageBase config={config}>
+        <Suspense fallback={null}>
+          <TeamSchedule parentSlug={slug} />
+        </Suspense>
+      </DirectStreamPageBase>
+    );
   }
   
   // CASE 2: One event segment → Could be event OR composite slug (e.g., /direct/tchs/soccer-20260120-jv2)
@@ -82,6 +91,14 @@ export default function DirectStreamEventPage({ params }: DirectStreamEventPageP
     sharePath: `fieldview.live/direct/${slug}/${eventSlug}`,
   };
 
-  return <DirectStreamPageBase config={config} />;
+  return (
+    <DirectStreamPageBase config={config}>
+      <p className="px-4 py-2 text-sm">
+        <a href={`/direct/${slug}?all=1`} data-testid="link-team-schedule" className="text-primary underline">
+          All {slug.toUpperCase()} games
+        </a>
+      </p>
+    </DirectStreamPageBase>
+  );
 }
 

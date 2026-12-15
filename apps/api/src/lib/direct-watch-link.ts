@@ -16,6 +16,8 @@ import { directStreamWatchUrl } from './receipt-stream-url';
 export async function findActiveDirectEntitlement(
   directStreamId: string,
   email: string,
+  /** The game being asked about. Leave out for the team page, which only a team-wide ticket opens. */
+  directStreamEventId?: string | null,
 ): Promise<{ tokenId: string } | null> {
   // Checkout stores the email as typed, so match it without regard to case.
   const viewers = await prisma.viewerIdentity.findMany({
@@ -25,7 +27,14 @@ export async function findActiveDirectEntitlement(
   if (viewers.length === 0) return null;
   return prisma.entitlement.findFirst({
     where: {
-      purchase: { viewerId: { in: viewers.map((v) => v.id) }, directStreamId },
+      purchase: {
+        viewerId: { in: viewers.map((v) => v.id) },
+        directStreamId,
+        // A ticket for one game opens that game; a team-wide one (no game) opens them all.
+        ...(directStreamEventId
+          ? { OR: [{ directStreamEventId }, { directStreamEventId: null }] }
+          : { directStreamEventId: null }),
+      },
       status: 'active',
       validTo: { gte: new Date() },
     },

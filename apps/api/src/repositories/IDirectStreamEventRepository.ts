@@ -19,6 +19,7 @@ export interface ICreateDirectStreamEventInput {
   /** Set when a person chose the URL; the camera poller skips pinned pages. */
   streamUrlPinnedAt?: Date | null;
   scheduledStartAt?: Date | null;
+  scheduledEndAt?: Date | null;
   
   // Feature flag overrides (null = inherit from parent)
   chatEnabled?: boolean | null;
@@ -35,6 +36,8 @@ export interface ICreateDirectStreamEventInput {
   scoreboardAwayTeam?: string | null;
   scoreboardHomeColor?: string | null;
   scoreboardAwayColor?: string | null;
+  scoreboardHomeAccentColor?: string | null;
+  scoreboardAwayAccentColor?: string | null;
 }
 
 /**
@@ -47,7 +50,10 @@ export interface IUpdateDirectStreamEventInput {
   /** Set when a person chose the URL; the camera poller skips pinned pages. */
   streamUrlPinnedAt?: Date | null;
   scheduledStartAt?: Date | null;
+  scheduledEndAt?: Date | null;
   status?: 'active' | 'archived' | 'deleted';
+  /** Cleared when the start moves, so the reminder goes out again. */
+  reminderSentAt?: Date | null;
   
   // Feature flag overrides
   chatEnabled?: boolean | null;
@@ -64,6 +70,8 @@ export interface IUpdateDirectStreamEventInput {
   scoreboardAwayTeam?: string | null;
   scoreboardHomeColor?: string | null;
   scoreboardAwayColor?: string | null;
+  scoreboardHomeAccentColor?: string | null;
+  scoreboardAwayAccentColor?: string | null;
 }
 
 /**

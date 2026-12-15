@@ -13,11 +13,13 @@ const entitlementGetByPurchaseId = vi.fn();
 const entitlementUpdate = vi.fn();
 
 const directStreamFindUnique = vi.fn();
+const eventFindUnique = vi.fn();
 
 vi.mock('../../lib/prisma', () => ({
   prisma: {
     viewerIdentity: { findUnique: vi.fn().mockResolvedValue({ email: 'viewer@example.com' }) },
     directStream: { findUnique: (...args: unknown[]) => directStreamFindUnique(...args) },
+    directStreamEvent: { findUnique: (...args: unknown[]) => eventFindUnique(...args) },
   },
 }));
 
@@ -243,6 +245,26 @@ describe('POST /api/webhooks/marketplace (event v1)', () => {
     await send(v1('marketplace.purchase.paid'));
     const [input] = fulfillPaidPurchase.mock.calls[0] as [{ accessUntil?: Date }];
     expect(input.accessUntil?.getTime()).toBe(gameStart.getTime() + 6 * 60 * 60 * 1000);
+  });
+
+  it('keeps a ticket for one game good until two hours after that game ends', async () => {
+    const start = new Date(Date.now() + 72 * 60 * 60 * 1000);
+    const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
+    getById.mockResolvedValue({
+      id: 'purchase_1',
+      status: 'created',
+      amountCents: 500,
+      viewerId: 'v1',
+      directStreamId: 'ds_1',
+      directStreamEventId: 'game_1',
+    });
+    directStreamFindUnique.mockClear();
+    eventFindUnique.mockResolvedValue({ scheduledStartAt: start, scheduledEndAt: end });
+    await send(v1('marketplace.purchase.paid'));
+    const [input] = fulfillPaidPurchase.mock.calls[0] as [{ accessUntil?: Date }];
+    expect(input.accessUntil?.getTime()).toBe(end.getTime() + 2 * 60 * 60 * 1000);
+    expect(eventFindUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'game_1' } }));
+    expect(directStreamFindUnique).not.toHaveBeenCalled();
   });
 
   // Pay, back, Pay can create two Stripe sessions for one purchase. The parent

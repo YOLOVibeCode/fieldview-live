@@ -391,6 +391,7 @@ router.get('/purchases', requireAdminAuth, auditLog({ actionType: 'view_purchase
             directStream: {
               select: { id: true, slug: true, title: true, ownerAccount: { select: { contactEmail: true } } },
             },
+            directStreamEvent: { select: { id: true, eventSlug: true, title: true } },
           },
           orderBy: { createdAt: 'desc' },
           take: query.limit,

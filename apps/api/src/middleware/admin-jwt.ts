@@ -18,7 +18,9 @@ export interface AdminJwtPayload {
    * Only owner access may change what viewers pay. A token without it counts as
    * password access.
    */
-  via?: 'owner' | 'password';
+  via?: 'owner' | 'manager' | 'password';
+  /** The owner-portal login the token was issued to (owner and manager access). */
+  ownerEmail?: string;
   iat?: number;
   exp?: number;
 }

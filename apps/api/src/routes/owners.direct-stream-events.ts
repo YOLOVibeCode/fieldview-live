@@ -13,7 +13,7 @@ import { CreateOwnerGameSchema, UpdateOwnerGameSchema } from '@fieldview/data-mo
 import { NotFoundError, UnauthorizedError } from '../lib/errors';
 import { logger } from '../lib/logger';
 import { prisma } from '../lib/prisma';
-import { requireOwnerAuth, type AuthRequest } from '../middleware/auth';
+import { forbidManagerMoneyFields, requireOwnerAuth, type AuthRequest } from '../middleware/auth';
 import { validateRequest } from '../middleware/validation';
 import { DirectStreamEventRepository } from '../repositories/DirectStreamEventRepository';
 import { OwnerDirectStreamRepository } from '../repositories/OwnerDirectStreamRepository';
@@ -31,7 +31,14 @@ function getService(): OwnerGameService {
     const eventRepo = new DirectStreamEventRepository(prisma);
     serviceInstance = new OwnerGameService(
       new OwnerDirectStreamService(streamRepo, streamRepo),
-      new DirectStreamEventService(eventRepo, eventRepo)
+      new DirectStreamEventService(eventRepo, eventRepo),
+      {
+        paymentsOf: (ownerAccountId) =>
+          prisma.ownerAccount.findUnique({
+            where: { id: ownerAccountId },
+            select: { marketplaceSellerKey: true, paymentsConnectedAt: true },
+          }),
+      }
     );
   }
   return serviceInstance;
@@ -66,6 +73,7 @@ router.get(
 router.post(
   '/direct-streams/:id/games',
   requireOwnerAuth,
+  forbidManagerMoneyFields,
   validateRequest({ body: CreateOwnerGameSchema }),
   (req: AuthRequest, res, next) => {
     void (async () => {
@@ -87,6 +95,7 @@ router.post(
 router.patch(
   '/direct-streams/:id/games/:gameId',
   requireOwnerAuth,
+  forbidManagerMoneyFields,
   validateRequest({ body: UpdateOwnerGameSchema }),
   (req: AuthRequest, res, next) => {
     void (async () => {

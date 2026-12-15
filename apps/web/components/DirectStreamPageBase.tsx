@@ -27,7 +27,7 @@ import {
   captureAccessToken,
   clearAccessToken,
   getAccessToken,
-  parentSlugFromBootstrapUrl,
+  streamKeyFromBootstrapUrl,
 } from '@/lib/paywall-access';
 import { useCollapsiblePanel } from '@/hooks/useCollapsiblePanel';
 import { usePaywall } from '@/hooks/usePaywall';
@@ -155,6 +155,7 @@ export interface Bootstrap {
   title: string;
   paywallEnabled?: boolean;
   priceInCents?: number;
+  paywallScope?: 'game' | 'team';
   paywallMessage?: string | null;
   allowSavePayment?: boolean;
   /** When false, viewer cannot pay yet (coach setup incomplete). Undefined means ready. */
@@ -288,7 +289,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
   // The server decides: a paywalled bootstrap comes back with streamLocked=false
   // only for a valid access token or the stream admin.
   const isPaywallBlocked = Boolean(bootstrap?.paywallEnabled && bootstrap?.streamLocked !== false && !paywall.hasPaid);
-  const accessParentSlug = useMemo(() => parentSlugFromBootstrapUrl(config.bootstrapUrl), [config.bootstrapUrl]);
+  const accessStreamKey = useMemo(() => streamKeyFromBootstrapUrl(config.bootstrapUrl), [config.bootstrapUrl]);
 
   const markMediaReadyFromVideo = useCallback(() => {
     setMediaReady(true);
@@ -376,7 +377,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
     // Send proof of payment (the access token from the watch link) so the
     // server returns the gated streamUrl to a buyer. Anonymous callers get a
     // null streamUrl — the paywall is enforced server-side, not just in the UI.
-    const accessToken = captureAccessToken(accessParentSlug);
+    const accessToken = captureAccessToken(accessStreamKey);
     const bootstrapFetchUrl = config.bootstrapUrl;
     console.log('[DirectStream] 🚀 Fetching bootstrap from:', bootstrapFetchUrl);
     setStatus('loading');
@@ -416,7 +417,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
             }
           } else {
             // No valid proof of payment. A saved token that no longer works is dropped.
-            if (accessToken) clearAccessToken(accessParentSlug);
+            if (accessToken) clearAccessToken(accessStreamKey);
             console.log('[DirectStream] 🔒 Paywall enabled, showing paywall modal');
             paywall.openPaywall();
             setStatus('loading'); // Keep loading until payment
@@ -450,7 +451,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
       // stream receives the gated streamUrl once it goes live.
       apiRequest<Bootstrap>(config.bootstrapUrl, {
         retries: 1,
-        headers: accessHeaders(getAccessToken(accessParentSlug)),
+        headers: accessHeaders(getAccessToken(accessStreamKey)),
       })
         .then((data: Bootstrap) => {
           if (data?.streamUrl) {
@@ -498,7 +499,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
     // Proof of access is the saved access token or the stream admin's JWT.
     apiRequest<{ hasAccess: boolean; streamUrl?: string | null; muxPlaybackId?: string | null }>(
       `/api/direct/${streamSlug}/verify-access`,
-      { retries: 2, headers: accessHeaders(getAccessToken(accessParentSlug), adminJwt) }
+      { retries: 2, headers: accessHeaders(getAccessToken(accessStreamKey), adminJwt) }
     )
       .then(result => {
         if (!result.hasAccess) return;
@@ -511,7 +512,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
         if (result.streamUrl) setStreamUrl(result.streamUrl);
       })
       .catch(err => console.error('[DirectStream] Stream unlock failed:', err));
-  }, [accessParentSlug, adminJwt, closePaywall]);
+  }, [accessStreamKey, adminJwt, closePaywall]);
 
   // A stream admin who unlocked the admin panel watches without paying.
   useEffect(() => {
@@ -602,7 +603,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
   const ticketSignInTried = useRef<string | null>(null);
   useEffect(() => {
     if (!bootstrap?.paywallEnabled || bootstrap.streamLocked !== false || viewer.isUnlocked || adminJwt) return;
-    const ticket = getAccessToken(accessParentSlug);
+    const ticket = getAccessToken(accessStreamKey);
     if (!ticket || ticketSignInTried.current === ticket) return;
     ticketSignInTried.current = ticket;
 
@@ -632,13 +633,13 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
       .catch(() => {
         // No name at checkout (409) or an old ticket: the usual sign-up form still works.
       });
-  }, [bootstrap?.paywallEnabled, bootstrap?.streamLocked, bootstrap?.slug, viewer.isUnlocked, adminJwt, accessParentSlug]);
+  }, [bootstrap?.paywallEnabled, bootstrap?.streamLocked, bootstrap?.slug, viewer.isUnlocked, adminJwt, accessStreamKey]);
 
   // Anonymous chat auto-connect: when allowAnonymousChat is enabled, auto-issue a viewer token
   useEffect(() => {
     if (!bootstrap || viewer.isUnlocked || !bootstrap.allowAnonymousChat) return;
     // A paid parent signs in from their ticket instead (above).
-    if (bootstrap.paywallEnabled && getAccessToken(accessParentSlug)) return;
+    if (bootstrap.paywallEnabled && getAccessToken(accessStreamKey)) return;
 
     const connectAnonymous = async (displayName?: string) => {
       try {
@@ -1340,6 +1341,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
               unlockStreamAfterPurchase(bootstrap.slug);
             }}
             priceInCents={bootstrap.priceInCents || 0}
+            paywallScope={bootstrap.paywallScope}
             paywallMessage={bootstrap.paywallMessage}
             allowSavePayment={bootstrap.allowSavePayment}
             paymentsReady={bootstrap.paymentsReady}
@@ -1663,6 +1665,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                 unlockStreamAfterPurchase(bootstrap.slug);
               }}
               priceInCents={bootstrap.priceInCents || 0}
+              paywallScope={bootstrap.paywallScope}
               paywallMessage={bootstrap.paywallMessage}
               allowSavePayment={bootstrap.allowSavePayment}
               paymentsReady={bootstrap.paymentsReady}
@@ -1700,6 +1703,9 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                     <p className="text-xl font-bold text-amber-400 mb-6">
                       ${((bootstrap.priceInCents || 0) / 100).toFixed(2)}
                     </p>
+                    {bootstrap.paywallScope === 'game' && (
+                      <p className="text-xs text-gray-400 -mt-4 mb-6" data-testid="paywall-scope-inline">This game only</p>
+                    )}
                     {bootstrap.paymentsReady === false ? (
                       <p
                         data-testid="error-payments-unavailable"
