@@ -25,6 +25,8 @@ export default function OwnerLoginPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [magicLinkSent, setMagicLinkSent] = useState(false);
+  const [magicLinkLoading, setMagicLinkLoading] = useState(false);
 
   const form = useForm<LoginValues>({
     resolver: zodResolver(LoginSchema),
@@ -33,6 +35,32 @@ export default function OwnerLoginPage() {
       password: '',
     },
   });
+
+  async function requestMagicLink() {
+    setError(null);
+    setMagicLinkSent(false);
+    const emailValid = await form.trigger('email');
+    if (!emailValid) return;
+
+    setMagicLinkLoading(true);
+    try {
+      const email = form.getValues('email').trim();
+      const response = await fetch(`${API_URL}/api/auth/magic-link/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
+        throw new Error(body?.error?.message || 'Could not send a sign-in link. Try again.');
+      }
+      setMagicLinkSent(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send a sign-in link.');
+    } finally {
+      setMagicLinkLoading(false);
+    }
+  }
 
   async function onSubmit(values: LoginValues) {
     setError(null);
@@ -123,16 +151,39 @@ export default function OwnerLoginPage() {
               <ErrorBanner message={error} onDismiss={() => setError(null)} data-testid="error-login" />
             )}
 
+            {magicLinkSent && (
+              <p
+                role="status"
+                data-testid="notice-magic-link-sent"
+                className="rounded-lg bg-success/15 border border-success/40 p-3 text-foreground text-sm"
+              >
+                If an account exists with that email, you will receive a sign-in link shortly.
+              </p>
+            )}
+
             <Button
               type="submit"
               className="w-full h-11 sm:h-12 text-base font-semibold"
               size="lg"
               data-testid="btn-submit-login"
               data-loading={loading}
-              disabled={loading}
+              disabled={loading || magicLinkLoading}
               aria-label="Sign in"
             >
               {loading ? 'Signing in...' : 'Sign in'}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full h-11 sm:h-12 text-base font-semibold"
+              size="lg"
+              data-testid="btn-request-magic-link"
+              data-loading={magicLinkLoading}
+              disabled={loading || magicLinkLoading}
+              aria-label="Email me a sign-in link"
+              onClick={() => void requestMagicLink()}
+            >
+              {magicLinkLoading ? 'Sending link...' : 'Email me a sign-in link'}
             </Button>
           </form>
         </CardContent>
