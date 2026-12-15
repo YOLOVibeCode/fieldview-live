@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { apiRequest } from '@/lib/api-client';
 
+import { ScheduleSlotProvider } from '../ScheduleSlot';
 import { TeamSchedule } from '../TeamSchedule';
 
 const replace = vi.fn();
@@ -82,6 +83,36 @@ describe('TeamSchedule', () => {
     await show();
 
     expect(screen.queryByTestId('schedule-tchs')).not.toBeInTheDocument();
+  });
+
+  it('tells the phone layout it has games, so the Games tab opens first', async () => {
+    schedule({ upcoming: [game('rovers')] });
+    const report = vi.fn();
+    render(
+      <ScheduleSlotProvider report={report}>
+        <TeamSchedule parentSlug="tchs" />
+      </ScheduleSlotProvider>
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(report).toHaveBeenLastCalledWith({ available: true, preferred: true });
+  });
+
+  it('tells the phone layout it has nothing, so no empty Games tab appears', async () => {
+    schedule({});
+    const report = vi.fn();
+    render(
+      <ScheduleSlotProvider report={report}>
+        <TeamSchedule parentSlug="tchs" />
+      </ScheduleSlotProvider>
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(report).not.toHaveBeenCalledWith({ available: true, preferred: true });
   });
 
   it('sells the season pass from the team page', async () => {

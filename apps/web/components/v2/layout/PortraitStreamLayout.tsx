@@ -3,18 +3,19 @@
 /**
  * PortraitStreamLayout - Mobile portrait layout for live streams
  *
- * Vertical stack: Video → CompactScoreBar → Tabbed Chat/Bookmarks
+ * Vertical stack: Video → CompactScoreBar → Tabbed Games/Chat/Bookmarks/Plays
  * Eliminates dead space below the video player.
  */
 
 import { useState, type ReactNode } from 'react';
-import { cn } from '@/lib/utils';
-import { CompactScoreBar } from '@/components/v2/scoreboard/CompactScoreBar';
-import { Scoreboard, type TeamData } from '@/components/v2/scoreboard';
-import type { OverlayCrowdsourceProps } from '@/components/v2/scoreboard/overlayCrowdsource';
-import { Badge } from '@/components/v2/primitives';
 
-export type PortraitTab = 'chat' | 'bookmarks' | 'plays';
+import { Badge } from '@/components/v2/primitives';
+import { Scoreboard, type TeamData } from '@/components/v2/scoreboard';
+import { CompactScoreBar } from '@/components/v2/scoreboard/CompactScoreBar';
+import type { OverlayCrowdsourceProps } from '@/components/v2/scoreboard/overlayCrowdsource';
+import { cn } from '@/lib/utils';
+
+export type PortraitTab = 'games' | 'chat' | 'bookmarks' | 'plays';
 
 export interface PortraitStreamLayoutProps {
   /** Video player + overlays (StreamPlayer, status overlays, bookmark controls, paywall) */
@@ -46,6 +47,13 @@ export interface PortraitStreamLayoutProps {
   playsAvailable?: boolean;
   playsCount?: number;
 
+  /**
+   * The team schedule (or a game page's link back to it). Always mounted, even on another tab,
+   * so it can still move parents to the one live game; shown as the Games tab when available.
+   */
+  gamesContent?: ReactNode;
+  gamesAvailable?: boolean;
+
   /** External tab control (optional - for keyboard shortcut integration) */
   activeTab?: PortraitTab;
   onTabChange?: (tab: PortraitTab) => void;
@@ -71,16 +79,21 @@ export function PortraitStreamLayout({
   playsContent,
   playsAvailable = false,
   playsCount = 0,
+  gamesContent,
+  gamesAvailable = false,
   activeTab: controlledTab,
   onTabChange,
 }: PortraitStreamLayoutProps) {
   const [internalTab, setInternalTab] = useState<PortraitTab>('chat');
   const [scoreboardExpanded, setScoreboardExpanded] = useState(false);
 
-  const activeTab = controlledTab ?? internalTab;
+  const requestedTab = controlledTab ?? internalTab;
   const setActiveTab = onTabChange ?? setInternalTab;
+  // With nothing on the schedule, a Games tab request falls back to the other tabs.
+  const activeTab: PortraitTab = requestedTab === 'games' && !gamesAvailable ? 'chat' : requestedTab;
+  const showingGames = activeTab === 'games';
 
-  const showTabs = chatEnabled || bookmarksAvailable || playsAvailable;
+  const showTabs = gamesAvailable || chatEnabled || bookmarksAvailable || playsAvailable;
 
   return (
     <div className="flex flex-col h-[100dvh] bg-gradient-to-b from-black via-gray-900 to-black">
@@ -129,7 +142,7 @@ export function PortraitStreamLayout({
         </div>
       )}
 
-      {/* Tab bar: Chat / Bookmarks */}
+      {/* Tab bar: Games / Chat / Bookmarks / Plays */}
       {showTabs && (
         <div
           className={cn(
@@ -138,6 +151,22 @@ export function PortraitStreamLayout({
             'bg-[var(--fv-color-bg-secondary)]',
           )}
         >
+          {gamesAvailable && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('games')}
+              className={cn(
+                'flex-1 flex items-center justify-center gap-2',
+                'text-sm font-medium transition-colors',
+                showingGames
+                  ? 'text-[var(--fv-color-primary-400,#60A5FA)] border-b-2 border-[var(--fv-color-primary-400,#60A5FA)]'
+                  : 'text-[var(--fv-color-text-muted)]',
+              )}
+              data-testid="portrait-tab-games"
+            >
+              Games
+            </button>
+          )}
           {chatEnabled && (
             <button
               type="button"
@@ -198,9 +227,19 @@ export function PortraitStreamLayout({
         </div>
       )}
 
+      {/* Games: always mounted, shown only on its tab */}
+      {gamesContent !== undefined && (
+        <div
+          className={cn('flex-1 min-h-0 overflow-y-auto', showingGames ? 'block' : 'hidden')}
+          data-testid="portrait-games-panel"
+        >
+          {gamesContent}
+        </div>
+      )}
+
       {/* Tab content — fills remaining space */}
-      <div className="flex-1 min-h-0 flex flex-col">
-        {activeTab === 'chat' && chatEnabled ? (
+      <div className={cn('flex-1 min-h-0 flex-col', showingGames ? 'hidden' : 'flex')}>
+        {showingGames ? null : activeTab === 'chat' && chatEnabled ? (
           chatContent
         ) : activeTab === 'bookmarks' && bookmarksAvailable ? (
           bookmarkContent

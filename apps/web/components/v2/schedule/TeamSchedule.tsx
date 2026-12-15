@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PaywallModal } from '@/components/PaywallModal';
 import { seasonEndLabel, type SeasonPassOffer } from '@/lib/season-pass';
 
+import { useReportScheduleSlot } from './ScheduleSlot';
 import { useTeamSchedule, type ScheduleGame } from './useTeamSchedule';
 
 function usd(cents: number): string {
@@ -129,7 +130,11 @@ export function TeamSchedule({ parentSlug }: { parentSlug: string }) {
     return () => observer.disconnect();
   }, [pastOpen, pastHasMore, loadMorePast, past.length]);
 
-  if (!loaded || (live.length === 0 && upcoming.length === 0 && !hasPast && !seasonPass)) return null;
+  const visible = loaded && (live.length > 0 || upcoming.length > 0 || hasPast || Boolean(seasonPass));
+  // On a phone the schedule has its own tab; on the team page it opens first.
+  useReportScheduleSlot(visible, true);
+
+  if (!visible) return null;
 
   const [next, ...rest] = upcoming;
   const nextIsHighlighted = live.length === 0 && next !== undefined;
