@@ -534,3 +534,81 @@ paths:
             application/json:
               schema:
                 $ref: '../components/schemas.yaml#/components/schemas/ErrorResponse'
+
+  /auth/magic-link/request:
+    post:
+      tags:
+        - Owners
+      summary: Request an owner sign-in link
+      description: Always answers the same way. Emails a one-time link when the address has an active owner login.
+      operationId: requestOwnerMagicLink
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: Generic acknowledgement
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, message]
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+        '429':
+          description: Too many requests from this IP
+
+  /auth/magic-link/consume:
+    post:
+      tags:
+        - Owners
+      summary: Sign in with an owner magic-link token
+      description: The token is in the request body, never in the API URL. Single use.
+      operationId: consumeOwnerMagicLink
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+      responses:
+        '200':
+          description: Same shape as owner password login
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [account, token]
+                properties:
+                  account:
+                    type: object
+                  token:
+                    type: object
+                    required: [token, expiresAt]
+                    properties:
+                      token:
+                        type: string
+                      expiresAt:
+                        type: string
+                        format: date-time
+        '401':
+          description: Invalid, used, or expired link
+        '429':
+          description: Too many attempts from this IP
