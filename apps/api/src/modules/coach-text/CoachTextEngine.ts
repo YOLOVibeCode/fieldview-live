@@ -52,7 +52,7 @@ import {
 import type { CommandContext, CommandDeps, CommandOutcome } from './actions/types';
 import { runUndo } from './actions/undo';
 import { runUnlink } from './actions/unlink';
-import { maskLinkText, parseLinkText } from './codes';
+import { maskLinkText, parseBareCode, parseLinkText } from './codes';
 import {
   LEASE_MS,
   MAX_UNVERIFIED_NOTES_PER_HOUR,
@@ -104,7 +104,7 @@ const KEYWORD_SHAPE = /^(?:[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}|DIRECT-\S+)$/;
 
 export interface CoachTextEngineDeps {
   linking: IPhoneLinkInbound & Pick<IPhoneLinkPortal, 'removePhone'>;
-  links: Pick<ICoachTextLinkReader, 'isKnownPhone' | 'findVerifiedByPhone'> &
+  links: Pick<ICoachTextLinkReader, 'isKnownPhone' | 'findVerifiedByPhone' | 'findPendingByPhone'> &
     Pick<ICoachTextLinkWriter, 'touchLastCommand'>;
   commands: ICoachTextCommandWriter & Pick<ICoachTextCommandReader, 'countUnverifiedSince' | 'previousFor'>;
   chooser: IAccountChooser;
@@ -184,8 +184,8 @@ export class CoachTextEngine implements ICoachTextEngine {
         await this.noteUnverified(text);
         return { handled: false };
       }
-      // 2. LINK <code>.
-      const code = parseLinkText(text.body);
+      // 2. LINK <code>, or the code alone from a phone a login is waiting on.
+      const code = parseLinkText(text.body) ?? (await this.waitingCode(text));
       if (code !== null) {
         return await this.handleLink(text, text.messageSid, code);
       }
@@ -243,6 +243,21 @@ export class CoachTextEngine implements ICoachTextEngine {
   }
 
   // ── LINK <code> ───────────────────────────────────────────────────────────
+
+  /**
+   * A phone's "Copy Code" copies the six digits without the word LINK. They
+   * count as a LINK text when a login is waiting on this phone, unless they
+   * are a game keyword. A phone nobody is waiting on gets the viewer path, so
+   * the reply never tells a stranger that someone typed their number.
+   */
+  private async waitingCode(text: InboundText): Promise<string | null> {
+    const code = parseBareCode(text.body);
+    if (code === null || (await this.isViewerKeyword(code))) {
+      return null;
+    }
+    const pending = await this.deps.links.findPendingByPhone(text.from);
+    return pending.length > 0 ? code : null;
+  }
 
   private async handleLink(text: InboundText, messageSid: string, code: string): Promise<CoachTextResult> {
     const begun = await this.deps.commands.begin({
