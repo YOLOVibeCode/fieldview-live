@@ -636,10 +636,10 @@ export function AdminPanel({ slug, parentSlug, initialSettings, onAuthSuccess }:
           <div className="flex items-center justify-between ml-4">
             <div>
               <label htmlFor="allow-anonymous-chat" className="text-sm font-medium">
-                Allow Anonymous Chat
+                Chat with just a name
               </label>
               <p className="text-xs text-muted-foreground">
-                Anyone can chat without registering their email
+                Fans type a name and chat. No email needed.
               </p>
             </div>
             <input

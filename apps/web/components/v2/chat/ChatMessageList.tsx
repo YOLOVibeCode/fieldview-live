@@ -31,6 +31,8 @@ export interface ChatMessageData {
   timestamp: Date;
   isSystem?: boolean;
   isAdminBroadcast?: boolean;
+  /** Who is announcing (default ADMIN, the coach). */
+  broadcastLabel?: string;
   kind?: string;
   gameEvent?: GameEventPayload;
 }
@@ -155,6 +157,7 @@ export function ChatMessageList({
                 isOwn={currentUserId === msg.userId}
                 isSystem={msg.isSystem}
                 isAdminBroadcast={msg.isAdminBroadcast}
+                broadcastLabel={msg.broadcastLabel}
                 variant={variant}
               />
             );

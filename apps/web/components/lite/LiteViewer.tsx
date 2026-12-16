@@ -13,6 +13,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest } from '@/lib/api-client';
 import { useViewerIdentity } from '@/hooks/useViewerIdentity';
+import { viewerTokenGameId } from '@/lib/viewer-token';
+import { savedGuestName } from '@/lib/guest-name';
 import { useScoreboardData } from '@/hooks/useScoreboardData';
 import { useGameChatV2 } from '@/hooks/useGameChatV2';
 import { useViewerCount } from '@/hooks/useViewerCount';
@@ -111,8 +113,7 @@ export function LiteViewer({ config }: { config: LiteViewerConfig }) {
           sessionId = crypto.randomUUID();
           localStorage.setItem(storageKey, sessionId);
         }
-        const savedName =
-          localStorage.getItem(`fieldview_guest_name_${bootstrap.slug}`) || undefined;
+        const savedName = savedGuestName(bootstrap.slug) || undefined;
 
         const data = await apiRequest<{
           viewerToken: string;
@@ -160,7 +161,9 @@ export function LiteViewer({ config }: { config: LiteViewerConfig }) {
   });
 
   const chat = useGameChatV2({
-    gameId,
+    // This page's own chat (one game, or the team page), under the game the sign-in is for.
+    gameId: viewerTokenGameId(viewer.token) ?? gameId,
+    slug: slug ?? undefined,
     viewerToken: viewer.token,
     enabled: !!bootstrap?.chatEnabled && viewer.isUnlocked && !paywall.isBlocked,
     currentUserId: viewer.viewerId ?? undefined,

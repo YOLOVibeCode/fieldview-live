@@ -302,6 +302,14 @@ describe('SSEMessageTransport', () => {
       );
     });
 
+    it('uses the ticket of the page being watched, not the page the viewer signed in on', async () => {
+      // Signed in on the team page (free), now watching a paid game of that team.
+      saved.clear();
+      saved.set('fv_access_tchs/varsity', 'ticket-game');
+      await transport.connect('game-123', viewerJwt, 'tchs/varsity');
+      expect(mockEventSource.url).toContain('&access=ticket-game');
+    });
+
     it('sends no ticket for a free game', async () => {
       saved.clear();
       await transport.connect('game-123', viewerJwt);
@@ -366,9 +374,62 @@ describe('SSEMessageTransport', () => {
       
       await transport.connect('game-123', 'token-abc');
       
-      await expect(transport.sendMessage('Test')).rejects.toThrow(
-        'Something was wrong with the request. Please check your input.'
+      // The viewer reads the reason the server gave, not a general "check your input".
+      await expect(transport.sendMessage('Test')).rejects.toThrow('Message too long');
+    });
+
+    it('keeps the status of a refused sign-in, so the page can ask for a name again', async () => {
+      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+        ok: false,
+        status: 401,
+        json: async () => ({
+          error: { code: 'UNAUTHORIZED', message: 'Your sign-in expired. Enter your name again to take part.' },
+        }),
+      });
+
+      await transport.connect('game-123', 'token-abc');
+
+      await expect(transport.sendMessage('Test')).rejects.toMatchObject({
+        message: 'Your sign-in expired. Enter your name again to take part.',
+        status: 401,
+      });
+    });
+
+    it('keeps the general wording when the server is down', async () => {
+      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+        ok: false,
+        status: 500,
+        json: async () => ({ error: { code: 'INTERNAL_ERROR', message: 'PrismaClientKnownRequestError: ...' } }),
+      });
+
+      await transport.connect('game-123', 'token-abc');
+
+      await expect(transport.sendMessage('Test')).rejects.toThrow('Something went wrong on our end. Please try again.');
+    });
+  });
+
+  describe('a chat for each page', () => {
+    beforeEach(() => {
+      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, json: async () => ({ id: 'm-1' }) });
+    });
+
+    it('tells the server which page it is on, for the live feed and for each message', async () => {
+      await transport.connect('game-123', 'token-abc', 'tchs/soccer-20260109-varsity');
+      expect(mockEventSource.url).toContain('&slug=tchs%2Fsoccer-20260109-varsity');
+
+      await transport.sendMessage('Go Tigers!');
+      expect(global.fetch).toHaveBeenCalledWith(
+        expect.stringContaining('/api/public/games/game-123/chat/messages?slug=tchs%2Fsoccer-20260109-varsity'),
+        expect.objectContaining({ method: 'POST' }),
       );
+    });
+
+    it('sends no page when none is given (older callers)', async () => {
+      await transport.connect('game-123', 'token-abc');
+      expect(mockEventSource.url).not.toContain('slug=');
+
+      await transport.sendMessage('Hello');
+      expect((global.fetch as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]).not.toContain('slug=');
     });
   });
   

@@ -212,6 +212,52 @@ describe('GuestNamePrompt', () => {
     });
   });
 
+  describe('When joining fails', () => {
+    it('stays open and shows why, so the guest can pick another name', async () => {
+      const refuse = vi.fn().mockRejectedValue(new Error('That name is kept for the coach. Pick another one.'));
+      render(<GuestNamePrompt slug={testSlug} onSubmit={refuse} />);
+
+      fireEvent.change(screen.getByTestId('input-guest-name'), { target: { value: 'Coach' } });
+      fireEvent.click(screen.getByTestId('btn-join-chat'));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('error-guest-name')).toHaveTextContent(
+          'That name is kept for the coach. Pick another one.',
+        );
+      });
+      expect(screen.getByTestId('input-guest-name')).toHaveValue('Coach');
+      expect(screen.getByTestId('btn-join-chat')).not.toBeDisabled();
+    });
+
+    it('shows a problem from an earlier try (a saved name that was refused)', () => {
+      render(<GuestNamePrompt slug={testSlug} onSubmit={mockOnSubmit} error="Unable to connect. Please check your internet connection." />);
+      expect(screen.getByTestId('error-guest-name')).toHaveTextContent('Unable to connect');
+    });
+
+    it('does not send twice while the first try is still going', async () => {
+      let finish: () => void = () => {};
+      const slow = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+      render(<GuestNamePrompt slug={testSlug} onSubmit={slow} />);
+
+      fireEvent.change(screen.getByTestId('input-guest-name'), { target: { value: 'Pat' } });
+      fireEvent.click(screen.getByTestId('btn-join-chat'));
+      await waitFor(() => expect(screen.getByTestId('btn-join-chat')).toBeDisabled());
+      fireEvent.submit(screen.getByTestId('form-guest-name'));
+
+      expect(slow).toHaveBeenCalledTimes(1);
+      finish();
+      await waitFor(() => expect(screen.getByTestId('btn-join-chat')).not.toBeDisabled());
+    });
+  });
+
+  describe('A name used before on this device', () => {
+    it('is offered on another game', async () => {
+      localStorageMock.setItem('fieldview_guest_name', 'Pat');
+      render(<GuestNamePrompt slug="another-team/another-game" onSubmit={mockOnSubmit} />);
+      await waitFor(() => expect(screen.getByTestId('input-guest-name')).toHaveValue('Pat'));
+    });
+  });
+
   describe('Accessibility', () => {
     it('should associate label with input', () => {
       render(<GuestNamePrompt slug={testSlug} onSubmit={mockOnSubmit} />);

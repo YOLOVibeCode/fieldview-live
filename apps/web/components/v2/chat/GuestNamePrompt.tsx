@@ -2,24 +2,44 @@
 
 import { useState, useEffect, FormEvent } from 'react';
 import { InlineError } from '../InlineError';
+import { savedGuestName, saveGuestName } from '@/lib/guest-name';
 
 export interface GuestNamePromptProps {
   slug: string;
-  onSubmit: (name: string) => void;
+  /** Joins under the name. May reject with an Error whose message is shown under the field. */
+  onSubmit: (name: string) => void | Promise<void>;
+  /** A problem from an earlier try (a refused saved name, no connection). */
+  error?: string | null;
+  submitLabel?: string;
   'data-testid'?: string;
 }
 
-export function GuestNamePrompt({ slug, onSubmit, 'data-testid': dataTestId }: GuestNamePromptProps) {
+/**
+ * "What should we call you?": the one field a guest fills in to take part when
+ * the coach allows joining with just a name.
+ */
+export function GuestNamePrompt({
+  slug,
+  onSubmit,
+  error: outsideError = null,
+  submitLabel = 'Join Chat',
+  'data-testid': dataTestId,
+}: GuestNamePromptProps) {
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Pre-fill from localStorage
+  // Pre-fill from the name used before on this page or this device
   useEffect(() => {
-    const cached = localStorage.getItem(`fieldview_guest_name_${slug}`);
+    const cached = savedGuestName(slug);
     if (cached) {
       setName(cached);
     }
   }, [slug]);
+
+  useEffect(() => {
+    if (outsideError) setError(outsideError);
+  }, [outsideError]);
 
   const validate = (value: string): string | null => {
     const trimmed = value.trim();
@@ -32,8 +52,9 @@ export function GuestNamePrompt({ slug, onSubmit, 'data-testid': dataTestId }: G
     return null;
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
 
     const validationError = validate(name);
     if (validationError) {
@@ -42,12 +63,17 @@ export function GuestNamePrompt({ slug, onSubmit, 'data-testid': dataTestId }: G
     }
 
     const trimmedName = name.trim();
-    
-    // Save to localStorage
-    localStorage.setItem(`fieldview_guest_name_${slug}`, trimmedName);
-    
-    // Call parent handler
-    onSubmit(trimmedName);
+    saveGuestName(slug, trimmedName);
+
+    setIsSubmitting(true);
+    try {
+      await onSubmit(trimmedName);
+    } catch (err) {
+      // The prompt stays up with the reason, so the guest can try another name.
+      setError(err instanceof Error && err.message ? err.message : 'Could not join. Try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleChange = (value: string) => {
@@ -80,8 +106,11 @@ export function GuestNamePrompt({ slug, onSubmit, 'data-testid': dataTestId }: G
             value={name}
             onChange={(e) => handleChange(e.target.value)}
             placeholder="Enter your name"
+            maxLength={50}
+            autoComplete="nickname"
             className="w-full px-3 py-2 border border-border bg-background text-foreground rounded-md focus:outline-none focus:ring-2 focus:ring-ring"
             aria-describedby={error ? 'error-guest-name' : undefined}
+            aria-invalid={!!error}
             autoFocus
           />
 
@@ -95,9 +124,10 @@ export function GuestNamePrompt({ slug, onSubmit, 'data-testid': dataTestId }: G
         <button
           type="submit"
           data-testid="btn-join-chat"
-          className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-medium py-2 px-4 rounded-md transition-colors"
+          disabled={isSubmitting}
+          className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-medium py-2 px-4 rounded-md transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
         >
-          Join Chat
+          {isSubmitting ? 'Joining…' : submitLabel}
         </button>
       </form>
     </div>

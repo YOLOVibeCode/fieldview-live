@@ -96,7 +96,10 @@ const mockGameChatV2 = vi.fn(() => ({
   latestGameEvent: null,
   setLatestGameEvent: vi.fn(),
 }));
-vi.mock('@/hooks/useGameChatV2', () => ({
+// The page holds one chat connection (useGameChat) and adapts it for the v2 Chat
+// component, so the adapter stays real here.
+vi.mock('@/hooks/useGameChatV2', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/useGameChatV2')>()),
   useGameChatV2: (...args: unknown[]) => mockGameChatV2(...args),
 }));
 
@@ -205,8 +208,13 @@ const localStorageMock = {
   key(i: number) { return Object.keys(this.store)[i] ?? null; },
 };
 
-function setupFetch(bootstrap: ReturnType<typeof makeBootstrap>) {
-  (fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) => {
+/** A test's own answer for a request; undefined lets the defaults below answer. */
+type Route = (url: string, init?: RequestInit) => { ok: boolean; status?: number; json: () => Promise<unknown> } | undefined;
+
+function setupFetch(bootstrap: ReturnType<typeof makeBootstrap>, route?: Route) {
+  (fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string, init?: RequestInit) => {
+    const own = typeof url === 'string' ? route?.(url, init) : undefined;
+    if (own) return Promise.resolve(own);
     if (typeof url === 'string' && url.includes('bootstrap')) {
       return Promise.resolve({ ok: true, json: () => Promise.resolve(bootstrap) });
     }
@@ -218,9 +226,9 @@ function setupFetch(bootstrap: ReturnType<typeof makeBootstrap>) {
   });
 }
 
-async function renderPage(bootstrapOverrides: Record<string, unknown> = {}) {
+async function renderPage(bootstrapOverrides: Record<string, unknown> = {}, route?: Route) {
   const bootstrap = makeBootstrap(bootstrapOverrides);
-  setupFetch(bootstrap);
+  setupFetch(bootstrap, route);
   const { DirectStreamPageBase } = await import('../DirectStreamPageBase');
   const result = render(
     <DirectStreamPageBase
@@ -243,6 +251,8 @@ async function renderPage(bootstrapOverrides: Record<string, unknown> = {}) {
 
 describe('DirectStreamPageBase integration', () => {
   beforeEach(() => {
+    // jsdom divs do not implement scrollTo; ChatMessageList calls it when messages arrive
+    Element.prototype.scrollTo = vi.fn();
     localStorageMock.clear();
     Object.defineProperty(globalThis, 'localStorage', { value: localStorageMock, writable: true });
     vi.stubGlobal('fetch', vi.fn());
@@ -825,6 +835,276 @@ describe('DirectStreamPageBase integration', () => {
       await user.click(screen.getByTestId('btn-guest-change-name'));
       await waitFor(() => expect(screen.getByTestId('input-guest-name')).toBeInTheDocument());
       expect(screen.getByTestId('input-guest-name')).toHaveAccessibleName(/guest display name/i);
+    });
+  });
+
+  // ====================================================================
+  // Joining with just a name, a chat for each game, news from FieldView
+  // ====================================================================
+  const lockedViewer = () => ({
+    isUnlocked: false,
+    viewerId: null,
+    token: null,
+    isLoading: false,
+    error: null,
+    unlock: mockUnlock,
+    setExternalIdentity: mockSetExternalIdentity,
+    dropToken: vi.fn(),
+  });
+  const quietChat = () => ({
+    messages: [],
+    latestBroadcast: null,
+    setLatestBroadcast: vi.fn(),
+    latestGameEvent: null,
+    setLatestGameEvent: vi.fn(),
+    isConnected: false,
+    error: null,
+    sendMessage: vi.fn(),
+  });
+  const signedOut = () => ({
+    viewerIdentityId: null,
+    viewerEmail: null,
+    viewerName: null,
+    isAuthenticated: false,
+    setViewerAuth: vi.fn(),
+    clearViewerAuth: vi.fn(),
+    isLoading: false,
+    viewerFirstName: null,
+    viewerLastName: null,
+  });
+  const GAME_PAGE = 'tchs/soccer-20261216-varsity';
+  const joinCalls = () =>
+    (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) => String(url).includes('/viewer/anonymous-token'));
+  const joined: Route = (url) =>
+    url.includes('/viewer/anonymous-token')
+      ? {
+          ok: true,
+          json: () => Promise.resolve({ viewerToken: 'guest-jwt', viewer: { id: 'v-guest', displayName: 'Pat' }, gameId: 'game-1' }),
+        }
+      : undefined;
+  const refused: Route = (url) =>
+    url.includes('/viewer/anonymous-token')
+      ? {
+          ok: false,
+          status: 400,
+          json: () =>
+            Promise.resolve({
+              error: { code: 'BAD_REQUEST', message: 'That name is kept for the coach. Pick another one.', details: { reason: 'name_reserved' } },
+            }),
+        }
+      : undefined;
+
+  describe('Joining with just a name (the coach allows it)', () => {
+    beforeEach(() => {
+      mockSetExternalIdentity.mockClear();
+      mockViewerIdentity.mockReturnValue(lockedViewer());
+      mockGameChat.mockReturnValue(quietChat());
+      mockGlobalAuth.mockReturnValue(signedOut());
+    });
+
+    it('asks a new guest for a name on a game page, with no email form', async () => {
+      await renderPage({ slug: GAME_PAGE, allowAnonymousChat: true }, joined);
+
+      expect(await screen.findByTestId('guest-name-prompt-desktop')).toBeInTheDocument();
+      expect(screen.getByTestId('input-guest-name')).toBeInTheDocument();
+      expect(screen.queryByTestId('btn-open-viewer-auth')).not.toBeInTheDocument();
+      expect(joinCalls()).toHaveLength(0);
+    });
+
+    it('signs the guest in on that game page under the name they type', async () => {
+      await renderPage({ slug: GAME_PAGE, allowAnonymousChat: true }, joined);
+      const user = userEvent.setup();
+
+      await user.type(await screen.findByTestId('input-guest-name'), 'Pat');
+      await user.click(screen.getByTestId('btn-join-chat'));
+
+      await waitFor(() => expect(mockSetExternalIdentity).toHaveBeenCalledTimes(1));
+      const [url, init] = joinCalls()[0]!;
+      // The whole page key travels as one path segment, so the server finds the game and its team.
+      expect(String(url)).toContain('/api/public/direct/tchs%2Fsoccer-20261216-varsity/viewer/anonymous-token');
+      expect(JSON.parse(String((init as RequestInit).body))).toMatchObject({ displayName: 'Pat' });
+      expect(mockSetExternalIdentity).toHaveBeenCalledWith(
+        expect.objectContaining({ viewerToken: 'guest-jwt', viewerId: 'v-guest', displayName: 'Pat', gameId: 'game-1' }),
+      );
+      await waitFor(() => expect(screen.queryByTestId('guest-name-prompt-desktop')).not.toBeInTheDocument());
+    });
+
+    it('keeps the name field up and says why when the name is refused', async () => {
+      await renderPage({ slug: GAME_PAGE, allowAnonymousChat: true }, refused);
+      const user = userEvent.setup();
+
+      await user.type(await screen.findByTestId('input-guest-name'), 'Coach');
+      await user.click(screen.getByTestId('btn-join-chat'));
+
+      expect(await screen.findByTestId('error-guest-name')).toHaveTextContent(
+        'That name is kept for the coach. Pick another one.',
+      );
+      expect(screen.getByTestId('guest-name-prompt-desktop')).toBeInTheDocument();
+      expect(mockSetExternalIdentity).not.toHaveBeenCalled();
+      // The refused name is not kept for the next visit.
+      expect(localStorageMock.getItem(`fieldview_guest_name_${GAME_PAGE}`)).toBeNull();
+    });
+
+    it('signs a returning guest in by themselves, under the name they used before', async () => {
+      localStorageMock.setItem('fieldview_guest_name', 'Pat');
+      await renderPage({ slug: GAME_PAGE, allowAnonymousChat: true }, joined);
+
+      await waitFor(() => expect(mockSetExternalIdentity).toHaveBeenCalledTimes(1));
+      expect(JSON.parse(String((joinCalls()[0]![1] as RequestInit).body))).toMatchObject({ displayName: 'Pat' });
+      expect(screen.queryByTestId('guest-name-prompt-desktop')).not.toBeInTheDocument();
+    });
+
+    it('asks again, once, when the saved name no longer works', async () => {
+      localStorageMock.setItem(`fieldview_guest_name_${GAME_PAGE}`, 'Admin');
+      await renderPage({ slug: GAME_PAGE, allowAnonymousChat: true }, refused);
+
+      expect(await screen.findByTestId('guest-name-prompt-desktop')).toBeInTheDocument();
+      expect(screen.getByTestId('error-guest-name')).toHaveTextContent('That name is kept for the coach');
+      // No retry storm: the refused name is tried once.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(joinCalls()).toHaveLength(1);
+    });
+
+    it('offers the email form, not the name field, when the coach has not allowed it', async () => {
+      await renderPage({ slug: GAME_PAGE, allowAnonymousChat: false }, joined);
+
+      expect(await screen.findByTestId('btn-open-viewer-auth')).toBeInTheDocument();
+      expect(screen.queryByTestId('guest-name-prompt-desktop')).not.toBeInTheDocument();
+      expect(joinCalls()).toHaveLength(0);
+    });
+  });
+
+  describe('A chat for each game', () => {
+    const jwt = (claims: Record<string, unknown>) => `h.${btoa(JSON.stringify(claims)).replace(/=+$/, '')}.s`;
+
+    beforeEach(() => {
+      mockGameChat.mockClear();
+      mockGameChatV2.mockClear();
+      mockGameChat.mockReturnValue(quietChat());
+      mockGlobalAuth.mockReturnValue(signedOut());
+    });
+
+    it('connects once, to the chat of the page being watched', async () => {
+      mockViewerIdentity.mockReturnValue({ ...lockedViewer(), isUnlocked: true, viewerId: 'v-1', token: 'jwt-token' });
+      await renderPage({ slug: GAME_PAGE });
+
+      await waitFor(() =>
+        expect(mockGameChat).toHaveBeenCalledWith(
+          expect.objectContaining({ slug: GAME_PAGE, gameId: 'game-1', viewerToken: 'jwt-token', enabled: true }),
+        ),
+      );
+      // One live connection per viewer: the second chat hook is gone from the page.
+      expect(mockGameChatV2).not.toHaveBeenCalled();
+    });
+
+    it('uses the game the sign-in is for when the page did not know it yet', async () => {
+      // A page with no chat before this viewer: the server made the game when they signed in.
+      const token = jwt({ viewerId: 'v-1', gameId: 'game-made-at-sign-in', slug: 'new-team' });
+      mockViewerIdentity.mockReturnValue({ ...lockedViewer(), isUnlocked: true, viewerId: 'v-1', token });
+      await renderPage({ slug: 'new-team', gameId: null });
+
+      await waitFor(() =>
+        expect(mockGameChat).toHaveBeenCalledWith(
+          expect.objectContaining({ slug: 'new-team', gameId: 'game-made-at-sign-in', viewerToken: token }),
+        ),
+      );
+    });
+  });
+
+  describe('Keeping score when the coach lets fans do it', () => {
+    beforeEach(() => {
+      mockViewerIdentity.mockReturnValue(lockedViewer());
+      mockGameChat.mockReturnValue(quietChat());
+      mockGlobalAuth.mockReturnValue(signedOut());
+    });
+
+    it('asks a signed-out fan for just a name when they tap the score', async () => {
+      await renderPage({ scoreboardEnabled: true, allowViewerScoreEdit: true, allowAnonymousChat: true, chatEnabled: false });
+      const user = userEvent.setup();
+
+      const cards = await screen.findAllByTestId('score-card-button');
+      await user.click(cards[0]!);
+
+      expect(await screen.findByText('Add your name')).toBeInTheDocument();
+      const sheet = screen.getByTestId('form-viewer-register');
+      expect(within(sheet).getByTestId('input-name')).toBeInTheDocument();
+      expect(within(sheet).queryByTestId('input-email')).not.toBeInTheDocument();
+    });
+
+    it('asks for name and email when the coach wants registered fans', async () => {
+      await renderPage({ scoreboardEnabled: true, allowViewerScoreEdit: true, allowAnonymousChat: false, chatEnabled: false });
+      const user = userEvent.setup();
+
+      const cards = await screen.findAllByTestId('score-card-button');
+      await user.click(cards[0]!);
+
+      expect(await screen.findByText('Add your name')).toBeInTheDocument();
+      const sheet = screen.getByTestId('form-viewer-register');
+      expect(within(sheet).getByTestId('input-name')).toBeInTheDocument();
+      expect(within(sheet).getByTestId('input-email')).toBeInTheDocument();
+    });
+
+    it('shows no way to change the score when the coach has not turned it on', async () => {
+      await renderPage({ scoreboardEnabled: true, allowViewerScoreEdit: false, allowAnonymousChat: true, chatEnabled: false });
+      await screen.findByTestId('scoreboard-v2');
+      expect(screen.queryByTestId('score-card-button')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('News from FieldView', () => {
+    const news: Route = (url) =>
+      url.includes('/api/public/announcements')
+        ? {
+            ok: true,
+            json: () =>
+              Promise.resolve({
+                announcements: [
+                  { id: 'a-1', message: 'Chat is now separate for each game.', createdAt: new Date().toISOString(), expiresAt: null },
+                ],
+              }),
+          }
+        : undefined;
+
+    beforeEach(() => {
+      mockViewerIdentity.mockReturnValue(lockedViewer());
+      mockGameChat.mockReturnValue(quietChat());
+      mockGlobalAuth.mockReturnValue(signedOut());
+    });
+
+    it('shows the announcement above the page to a viewer who is not signed in', async () => {
+      await renderPage({}, news);
+
+      const banner = await screen.findByTestId('platform-announcement-banner');
+      expect(banner).toHaveTextContent('FieldView:');
+      expect(banner).toHaveTextContent('Chat is now separate for each game.');
+    });
+
+    it('stays closed once the viewer closes it', async () => {
+      const first = await renderPage({}, news);
+      const user = userEvent.setup();
+      await user.click(await screen.findByTestId('btn-dismiss-platform-announcement'));
+      expect(screen.queryByTestId('platform-announcement-banner')).not.toBeInTheDocument();
+      first.unmount();
+
+      await renderPage({}, news);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByTestId('platform-announcement-banner')).not.toBeInTheDocument();
+    });
+
+    it('also puts it in the chat, marked FieldView', async () => {
+      mockViewerIdentity.mockReturnValue({ ...lockedViewer(), isUnlocked: true, viewerId: 'v-1', token: 'jwt-token' });
+      mockGameChat.mockReturnValue({ ...quietChat(), isConnected: true });
+      await renderPage({}, news);
+
+      const row = await screen.findByLabelText('Announcement from FieldView: Chat is now separate for each game.');
+      expect(row).toHaveTextContent('FieldView');
+      expect(row).not.toHaveTextContent('ADMIN');
+    });
+
+    it('shows no banner when there is no news', async () => {
+      await renderPage();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByTestId('platform-announcement-banner')).not.toBeInTheDocument();
     });
   });
 });

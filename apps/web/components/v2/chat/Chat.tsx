@@ -47,7 +47,7 @@ export interface ReportDetail {
 
 export interface ChatProps {
   messages: ChatMessageData[];
-  onSend: (message: string) => void;
+  onSend: (message: string) => void | Promise<void>;
   currentUserId?: string;
   mode?: 'floating' | 'sidebar' | 'embedded';
   title?: string;

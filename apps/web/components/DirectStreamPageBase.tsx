@@ -19,8 +19,9 @@ import { useEffect, useRef, useState, useMemo, useCallback, type ReactNode } fro
 import { type MediaPlayerInstance } from '@vidstack/react';
 import { X } from 'lucide-react';
 import { useGameChat } from '@/hooks/useGameChat';
-import { useGameChatV2 } from '@/hooks/useGameChatV2';
+import { useChatV2Adapter } from '@/hooks/useGameChatV2';
 import { useViewerIdentity } from '@/hooks/useViewerIdentity';
+import { viewerTokenGameId } from '@/lib/viewer-token';
 import { useGlobalViewerAuth } from '@/hooks/useGlobalViewerAuth';
 import {
   accessHeaders,
@@ -35,7 +36,8 @@ import { usePaywall } from '@/hooks/usePaywall';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { apiRequest } from '@/lib/api-client';
-import { getUserFriendlyMessage } from '@/lib/error-messages';
+import { errorStatus, getParticipationMessage } from '@/lib/error-messages';
+import { forgetGuestName, savedGuestName, saveGuestName } from '@/lib/guest-name';
 import type { ChatMessage } from '@/hooks/useGameChat';
 import { hashSlugSync } from '@/lib/hashSlug';
 import { ErrorBanner } from '@/components/v2/ErrorBanner';
@@ -77,6 +79,9 @@ import { PortraitStreamLayout, type PortraitTab } from '@/components/v2/layout/P
 import { ScheduleSlotProvider, usePortraitScheduleSlot } from '@/components/v2/schedule/ScheduleSlot';
 import { PlayByPlayFeed } from '@/components/v2/plays/PlayByPlayFeed';
 import { WelcomeMessageBanner, isWelcomeDismissed } from '@/components/v2/WelcomeMessageBanner';
+import { PlatformAnnouncementBanner } from '@/components/v2/PlatformAnnouncementBanner';
+import { usePlatformAnnouncements } from '@/hooks/usePlatformAnnouncements';
+import { ScoreEditGate } from '@/components/v2/scoreboard/ScoreEditGate';
 import { NotifyMeForm } from '@/components/v2/NotifyMeForm';
 import { ViewerIdentityBar } from '@/components/v2/ViewerIdentityBar';
 import { CoachLiveStreamOffer } from '@/components/CoachLiveStreamOffer';
@@ -248,6 +253,9 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
   const [guestDisplayName, setGuestDisplayName] = useState<string | null>(null);
   const [isEditingGuestName, setIsEditingGuestName] = useState(false);
   const [showGuestNamePrompt, setShowGuestNamePrompt] = useState(false);
+  const [guestNameError, setGuestNameError] = useState<string | null>(null);
+  // Why the sign-up sheet is open: it words its title for chat or for the scoreboard.
+  const [joinReason, setJoinReason] = useState<'chat' | 'score'>('chat');
 
   // Fullscreen hook (v2)
   const { isFullscreen } = useFullscreen(containerRef.current);
@@ -640,61 +648,80 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
       });
   }, [bootstrap?.paywallEnabled, bootstrap?.streamLocked, bootstrap?.slug, viewer.isUnlocked, adminJwt, accessStreamKey]);
 
-  // Anonymous chat auto-connect: when allowAnonymousChat is enabled, auto-issue a viewer token
-  useEffect(() => {
-    if (!bootstrap || viewer.isUnlocked || !bootstrap.allowAnonymousChat) return;
-    // A paid parent signs in from their ticket instead (above).
-    if (bootstrap.paywallEnabled && getAccessToken(accessStreamKey)) return;
+  // ---- Joining with just a name (the coach's "Chat with just a name" switch) ----
+  const pageSlug = bootstrap?.slug ?? null;
+  const setExternalIdentity = viewer.setExternalIdentity;
+  const guestJoinInFlight = useRef(false);
+  const guestJoinRefused = useRef<string | null>(null);
 
-    const connectAnonymous = async (displayName?: string) => {
-      try {
-        // Get or create a persistent session ID
-        const storageKey = 'fieldview_anon_session';
-        let sessionId = localStorage.getItem(storageKey);
-        if (!sessionId) {
-          sessionId = crypto.randomUUID();
-          localStorage.setItem(storageKey, sessionId);
-        }
-
-        const data = await apiRequest<{
-          viewerToken: string;
-          viewer: {
-            id: string;
-            displayName: string;
-          };
-          gameId: string;
-        }>(`/api/public/direct/${encodeURIComponent(bootstrap.slug)}/viewer/anonymous-token`, {
-          method: 'POST',
-          body: JSON.stringify({
-            sessionId,
-            displayName: displayName || undefined,
-          }),
-        });
-
-        viewer.setExternalIdentity({
-          viewerToken: data.viewerToken,
-          viewerId: data.viewer.id,
-          displayName: data.viewer.displayName,
-          gameId: data.gameId,
-          email: `anon-${sessionId}@guest.fieldview.live`,
-        });
-        setGuestDisplayName(data.viewer.displayName);
-      } catch (err) {
-        console.error('[DirectStreamPageBase] Anonymous auto-connect failed:', err);
-      }
-    };
-
-    // Check for a saved guest name for this stream
-    const savedName = localStorage.getItem(`fieldview_guest_name_${bootstrap.slug}`);
-    
-    if (savedName) {
-      // User has a saved name, connect with it
-      void connectAnonymous(savedName);
-    } else {
-      // No saved name, show the prompt
-      setShowGuestNamePrompt(true);
+  /**
+   * Signs the guest in under `name` (no name: a guest number) on this page.
+   * Rejects with a message worth showing next to the name field.
+   */
+  const joinAsGuest = useCallback(async (name?: string): Promise<void> => {
+    if (!pageSlug) return;
+    const storageKey = 'fieldview_anon_session';
+    let sessionId = localStorage.getItem(storageKey);
+    if (!sessionId) {
+      sessionId = crypto.randomUUID();
+      localStorage.setItem(storageKey, sessionId);
     }
-  }, [bootstrap, viewer.isUnlocked]);
+
+    let data: { viewerToken: string; viewer: { id: string; displayName: string }; gameId: string };
+    try {
+      data = await apiRequest<typeof data>(
+        `/api/public/direct/${encodeURIComponent(pageSlug)}/viewer/anonymous-token`,
+        { method: 'POST', body: JSON.stringify({ sessionId, displayName: name?.trim() || undefined }) },
+      );
+    } catch (err) {
+      throw new Error(getParticipationMessage(err));
+    }
+
+    setExternalIdentity({
+      viewerToken: data.viewerToken,
+      viewerId: data.viewer.id,
+      displayName: data.viewer.displayName,
+      gameId: data.gameId,
+      email: `anon-${sessionId}@guest.fieldview.live`,
+    });
+    setGuestDisplayName(data.viewer.displayName);
+    setGuestNameError(null);
+    setShowGuestNamePrompt(false);
+  }, [pageSlug, setExternalIdentity]);
+
+  // A guest with a saved name joins by themselves; one without is asked for a name.
+  // This also runs when a sign-in runs out, so the guest is signed in again or asked again.
+  const allowNameOnly = !!bootstrap?.allowAnonymousChat;
+  const paidPage = !!bootstrap?.paywallEnabled;
+  useEffect(() => {
+    if (!pageSlug || viewer.isUnlocked || !allowNameOnly) return;
+    // A paid parent signs in from their ticket instead (above).
+    if (paidPage && getAccessToken(accessStreamKey)) return;
+
+    const savedName = savedGuestName(pageSlug);
+    if (!savedName) {
+      setShowGuestNamePrompt(true);
+      return;
+    }
+    const attempt = `${pageSlug}:${savedName}`;
+    if (guestJoinInFlight.current || guestJoinRefused.current === attempt) return;
+    guestJoinInFlight.current = true;
+    joinAsGuest(savedName)
+      .catch((err: unknown) => {
+        // The saved name no longer works (or there is no connection): ask, and say why.
+        guestJoinRefused.current = attempt;
+        setGuestNameError(err instanceof Error ? err.message : null);
+        setShowGuestNamePrompt(true);
+      })
+      .finally(() => {
+        guestJoinInFlight.current = false;
+      });
+  }, [pageSlug, allowNameOnly, paidPage, viewer.isUnlocked, accessStreamKey, joinAsGuest]);
+
+  // Once signed in (any way), the name prompt has nothing left to ask.
+  useEffect(() => {
+    if (viewer.isUnlocked) setShowGuestNamePrompt(false);
+  }, [viewer.isUnlocked]);
 
   // Check if current viewer is anonymous (for guest name change UI)
   const isAnonymousViewer = useMemo(() => {
@@ -706,87 +733,48 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
       }
     } catch { /* ignore */ }
     return false;
-  }, [viewer.isUnlocked]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-read when the sign-in changes
+  }, [viewer.isUnlocked, viewer.token]);
 
   // Handler to change anonymous guest name
   const handleChangeGuestName = useCallback(async (newName: string) => {
-    if (!bootstrap || !newName.trim()) return;
     const trimmed = newName.trim();
-    localStorage.setItem(`fieldview_guest_name_${bootstrap.slug}`, trimmed);
-    setGuestDisplayName(trimmed);
-    setIsEditingGuestName(false);
-
-    // Re-fetch anonymous token with new name
-    const sessionId = localStorage.getItem('fieldview_anon_session');
-    if (!sessionId) return;
-
+    if (!pageSlug || !trimmed) return;
     try {
-      const data = await apiRequest<{
-        viewerToken: string;
-        viewer: {
-          id: string;
-          displayName: string;
-        };
-        gameId: string;
-      }>(`/api/public/direct/${encodeURIComponent(bootstrap.slug)}/viewer/anonymous-token`, {
-        method: 'POST',
-        body: JSON.stringify({ sessionId, displayName: trimmed }),
-      });
-      
-      viewer.setExternalIdentity({
-        viewerToken: data.viewerToken,
-        viewerId: data.viewer.id,
-        displayName: data.viewer.displayName,
-        gameId: data.gameId,
-        email: `anon-${sessionId}@guest.fieldview.live`,
-      });
+      await joinAsGuest(trimmed);
+      saveGuestName(pageSlug, trimmed);
+      setIsEditingGuestName(false);
     } catch (err) {
-      console.error('[DirectStreamPageBase] Guest name change failed:', err);
+      // Keep the field open with the reason (a name kept for the coach, no connection).
+      setGuestNameError(err instanceof Error ? err.message : 'Could not change the name. Try again.');
     }
-  }, [bootstrap, viewer]);
+  }, [pageSlug, joinAsGuest]);
 
-  // Handler for guest name submission from prompt
+  // Handler for guest name submission from prompt (the prompt shows a rejection itself)
   const handleGuestNameSubmit = useCallback(async (name: string) => {
-    if (!bootstrap) return;
-    
-    setShowGuestNamePrompt(false);
-    
     try {
-      // Get or create a persistent session ID
-      const storageKey = 'fieldview_anon_session';
-      let sessionId = localStorage.getItem(storageKey);
-      if (!sessionId) {
-        sessionId = crypto.randomUUID();
-        localStorage.setItem(storageKey, sessionId);
-      }
-
-      const data = await apiRequest<{
-        viewerToken: string;
-        viewer: {
-          id: string;
-          displayName: string;
-        };
-        gameId: string;
-      }>(`/api/public/direct/${encodeURIComponent(bootstrap.slug)}/viewer/anonymous-token`, {
-        method: 'POST',
-        body: JSON.stringify({
-          sessionId,
-          displayName: name,
-        }),
-      });
-
-      viewer.setExternalIdentity({
-        viewerToken: data.viewerToken,
-        viewerId: data.viewer.id,
-        displayName: data.viewer.displayName,
-        gameId: data.gameId,
-        email: `anon-${sessionId}@guest.fieldview.live`,
-      });
-      setGuestDisplayName(data.viewer.displayName);
+      await joinAsGuest(name);
     } catch (err) {
-      console.error('[DirectStreamPageBase] Anonymous connect with name failed:', err);
+      forgetGuestName(pageSlug);
+      throw err;
     }
-  }, [bootstrap, viewer]);
+  }, [joinAsGuest, pageSlug]);
+
+  // The sign-up sheet's submit: just a name when the coach allows it, else name and email.
+  const handleJoinSubmit = async (email: string, name: string) => {
+    if (!allowNameOnly) {
+      await handleViewerRegister(email, name);
+      return;
+    }
+    try {
+      await joinAsGuest(name);
+      saveGuestName(pageSlug, name);
+      setShowViewerAuthModal(false);
+    } catch (err) {
+      setGuestNameError(err instanceof Error ? err.message : 'Could not join. Try again.');
+      throw err;
+    }
+  };
 
   // Handler for viewer registration via v2 modal
   const handleViewerRegister = async (email: string, name: string) => {
@@ -826,20 +814,50 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
     }
   };
 
-  // Chat is always enabled to show messages, but sending requires unlock
+  // One live connection per viewer, to this page's own chat (the team page, or one game).
+  // The token names the Game row the server checks it against; on a page that had no chat
+  // yet, the page's own guess is not that id until it is loaded again.
   const chat = useGameChat({
-    gameId: effectiveGameId,
+    gameId: viewerTokenGameId(viewer.token) ?? effectiveGameId,
     viewerToken: viewer.token,
-    enabled: bootstrap?.chatEnabled === true, // Always enabled when chat is enabled
+    slug: bootstrap?.slug,
+    enabled: bootstrap?.chatEnabled === true,
   });
 
-  // v2 Chat hook (adapter for v2 Chat component)
-  const chatV2 = useGameChatV2({
-    gameId: effectiveGameId,
-    viewerToken: viewer.token,
-    enabled: bootstrap?.chatEnabled === true,
-    currentUserId: viewer.token || undefined,
-  });
+  // The same connection, in the shape the v2 Chat component takes
+  const chatV2 = useChatV2Adapter(chat, viewer.token || undefined);
+
+  // Sending: when the server no longer knows the sign-in (401), forget it so the page
+  // signs the viewer in again or shows the name field. ChatInput shows the reason and keeps the text.
+  const dropViewerToken = viewer.dropToken;
+  const sendChatMessage = chat.sendMessage;
+  const sendChat = useCallback(async (text: string): Promise<void> => {
+    try {
+      await sendChatMessage(text);
+    } catch (err) {
+      if (errorStatus(err) === 401) dropViewerToken();
+      throw err;
+    }
+  }, [sendChatMessage, dropViewerToken]);
+
+  // News from FieldView (posted by the super admin): a banner above the video, and a
+  // row in every chat, placed by the time it was posted.
+  const platformNews = usePlatformAnnouncements();
+  const chatMessages = useMemo(() => {
+    if (platformNews.announcements.length === 0) return chatV2.messages;
+    const news = platformNews.announcements.map((a) => ({
+      id: `fieldview-announcement-${a.id}`,
+      userId: 'fieldview',
+      userName: 'FieldView',
+      userColor: '#38bdf8',
+      message: a.message,
+      timestamp: new Date(a.createdAt),
+      isAdminBroadcast: true,
+      broadcastLabel: 'FieldView',
+    }));
+    // The chat list is newest first; the news takes its place by the time it was posted.
+    return [...chatV2.messages, ...news].sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
+  }, [chatV2.messages, platformNews.announcements]);
 
   // v2 Scoreboard hook (data fetching for v2 Scoreboard component)
   const scoreboardData = useScoreboardData({
@@ -912,17 +930,52 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
     };
   }, [reporting, chatV2.messages, viewer.viewerId]);
 
+  // The coach lets fans keep score, but this viewer has not said who they are (and the
+  // coach has not opened scoring to unnamed guests): the board still takes the tap, and
+  // the first one asks for a name instead of leaving them with no way in.
+  const scoreNeedsName =
+    !adminJwt &&
+    !viewer.isUnlocked &&
+    !!bootstrap?.allowViewerScoreEdit &&
+    !bootstrap?.allowViewerReporting &&
+    !bootstrap?.allowAnonymousScoreEdit;
+
   const scoreboardEditable =
     !!adminJwt ||
+    scoreNeedsName ||
     (!bootstrap?.allowViewerReporting &&
       (!!viewer.isUnlocked ||
         (!!bootstrap?.allowAnonymousScoreEdit && !!bootstrap?.allowViewerScoreEdit)));
 
+  /** Opens the sign-up sheet: just a name when the coach allows that, else name and email. */
+  const askForName = useCallback((reason: 'chat' | 'score') => {
+    setJoinReason(reason);
+    setGuestNameError(null);
+    setShowViewerAuthModal(true);
+  }, []);
+
   const scoreHistory = useScoreboardChanges(bootstrap?.slug ?? null);
   const commitScore = async (team: 'home' | 'away', score: number) => {
+    if (scoreNeedsName) {
+      askForName('score');
+      return;
+    }
     await scoreboardData.updateScore(team, score);
     await scoreHistory.refresh();
   };
+  /** Asked by every score control when tapped: a viewer with no name is asked for one first. */
+  const beforeScoreEdit = useMemo(
+    () =>
+      scoreNeedsName
+        ? () => {
+            askForName('score');
+            return false;
+          }
+        : null,
+    [scoreNeedsName, askForName],
+  );
+  const openClockSheet = () => (scoreNeedsName ? askForName('score') : setClockSheetOpen(true));
+  const openHalfSheet = () => (scoreNeedsName ? askForName('score') : setHalfSheetOpen(true));
 
   // Live viewer count
   const viewerCount = useViewerCount({
@@ -1036,7 +1089,14 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
   if (isPortrait) {
     const showWelcomeBanner = !!bootstrap?.welcomeMessage?.trim() && !welcomeBannerDismissed;
     return (
-      <>
+      <ScoreEditGate.Provider value={beforeScoreEdit}>
+        {platformNews.banner && (
+          <PlatformAnnouncementBanner
+            id={platformNews.banner.id}
+            message={platformNews.banner.message}
+            onDismiss={platformNews.dismiss}
+          />
+        )}
         {showWelcomeBanner && bootstrap?.slug && (
           <WelcomeMessageBanner
             message={bootstrap.welcomeMessage!}
@@ -1183,8 +1243,8 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                       time={scoreboardData.time}
                       sportId={scoreboardData.sportId ?? bootstrap?.sport}
                       crowdsource={overlayCrowdsource}
-                      onEditClock={scoreboardEditable ? () => setClockSheetOpen(true) : undefined}
-                      onEditPeriod={scoreboardEditable ? () => setHalfSheetOpen(true) : undefined}
+                      onEditClock={scoreboardEditable ? openClockSheet : undefined}
+                      onEditPeriod={scoreboardEditable ? openHalfSheet : undefined}
                       onCommitScore={scoreboardEditable ? commitScore : undefined}
                     />
                   )}
@@ -1246,7 +1306,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
           sportId={scoreboardData.sportId ?? bootstrap?.sport}
           scoreboardEnabled={bootstrap?.scoreboardEnabled ?? false}
           scoreboardEditable={scoreboardEditable}
-          onScoreUpdate={scoreboardData.updateScore}
+          onScoreUpdate={commitScore}
           crowdsource={overlayCrowdsource}
 
           // Chat
@@ -1256,13 +1316,14 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                 <GuestNamePrompt 
                   slug={bootstrap?.slug ?? ''} 
                   onSubmit={handleGuestNameSubmit}
+                  error={guestNameError}
                   data-testid="guest-name-prompt-portrait"
                 />
               </div>
             ) : viewer.isUnlocked ? (
               <Chat
-                messages={chatV2.messages}
-                onSend={chatV2.sendMessage}
+                messages={chatMessages}
+                onSend={sendChat}
                 currentUserId={chatV2.currentUserId}
                 mode="embedded"
                 title=""
@@ -1279,7 +1340,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
               <div className="flex-1 flex flex-col items-center justify-center p-4">
                 <p className="text-sm text-[var(--fv-color-text-muted)] mb-3">Register to join the chat</p>
                 <TouchButton
-                  onClick={() => setShowViewerAuthModal(true)}
+                  onClick={() => askForName('chat')}
                   variant="primary"
                   size="sm"
                   data-testid="btn-portrait-register"
@@ -1396,19 +1457,30 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
         <ViewerAuthModal
           isOpen={showViewerAuthModal}
           onClose={() => setShowViewerAuthModal(false)}
-          onRegister={handleViewerRegister}
+          onRegister={handleJoinSubmit}
           isLoading={viewer.isLoading}
-          error={viewer.error}
-          title="Join the Chat"
-          description="Register your email to start chatting"
+          error={allowNameOnly ? guestNameError : viewer.error}
+          nameOnly={allowNameOnly}
+          title={joinReason === 'score' ? 'Add your name' : 'Join the Chat'}
+          description={
+            joinReason === 'score'
+              ? allowNameOnly
+                ? 'The coach lets fans keep score. Your name shows next to the changes you make.'
+                : 'The coach lets fans keep score. Register your name and email to change the score.'
+              : allowNameOnly
+                ? 'Type the name to show next to your messages.'
+                : 'Register your email to start chatting'
+          }
+          submitLabel={joinReason === 'score' ? 'Save my name' : undefined}
           defaultEmail={globalAuth.viewerEmail || ''}
-          defaultName={globalAuth.viewerName || ''}
+          defaultName={allowNameOnly ? savedGuestName(pageSlug) || '' : globalAuth.viewerName || ''}
         />
-      </>
+      </ScoreEditGate.Provider>
     );
   }
 
   return (
+    <ScoreEditGate.Provider value={beforeScoreEdit}>
     <div className={`min-h-screen bg-gradient-to-br from-black via-gray-900 to-black flex flex-col ${config.containerClassName || ''}`}>
       <div className="flex-1 flex flex-col lg:flex-row max-w-7xl mx-auto w-full gap-4 p-4">
         {/* Main Content */}
@@ -1469,6 +1541,15 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
               </div>
             </div>
           </div>
+
+          {/* News from FieldView (dismissible, above everything) */}
+          {platformNews.banner && (
+            <PlatformAnnouncementBanner
+              id={platformNews.banner.id}
+              message={platformNews.banner.message}
+              onDismiss={platformNews.dismiss}
+            />
+          )}
 
           {/* Welcome message banner (dismissible, above video) */}
           {!!bootstrap?.welcomeMessage?.trim() && !welcomeBannerDismissed && bootstrap?.slug && (
@@ -1583,8 +1664,8 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                     time={scoreboardData.time}
                     mode="minimal"
                     editable={scoreboardEditable}
-                    onChangeHalf={() => setHalfSheetOpen(true)}
-                    onScoreUpdate={scoreboardData.updateScore}
+                    onChangeHalf={openHalfSheet}
+                    onScoreUpdate={commitScore}
                     data-testid="scoreboard-v2"
                   />
                 </div>
@@ -1639,7 +1720,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                         time={scoreboardData.time}
                         mode="sidebar"
                         editable={scoreboardEditable}
-                        onChangeHalf={() => setHalfSheetOpen(true)}
+                        onChangeHalf={openHalfSheet}
                         onScoreUpdate={commitScore}
                         data-testid="scoreboard-v2"
                       />
@@ -1900,8 +1981,8 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                       time={scoreboardData.time}
                       sportId={scoreboardData.sportId ?? bootstrap?.sport}
                       crowdsource={overlayCrowdsource}
-                      onEditClock={scoreboardEditable ? () => setClockSheetOpen(true) : undefined}
-                      onEditPeriod={scoreboardEditable ? () => setHalfSheetOpen(true) : undefined}
+                      onEditClock={scoreboardEditable ? openClockSheet : undefined}
+                      onEditPeriod={scoreboardEditable ? openHalfSheet : undefined}
                       onCommitScore={scoreboardEditable ? commitScore : undefined}
                     />
                   )}
@@ -2149,7 +2230,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                     <div className="px-2 py-1.5 mb-2 rounded bg-amber-900/20 flex items-center justify-between text-xs" data-testid="guest-name-bar">
                       {isEditingGuestName ? (
                         <form
-                          className="flex items-center gap-2 w-full"
+                          className="flex flex-wrap items-center gap-2 w-full"
                           onSubmit={(e) => {
                             e.preventDefault();
                             const input = e.currentTarget.elements.namedItem('guestName') as HTMLInputElement;
@@ -2159,7 +2240,8 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                         >
                           <input name="guestName" type="text" defaultValue={guestDisplayName || ''} maxLength={50} autoFocus className="flex-1 bg-black/40 border border-amber-600/50 rounded px-2 py-1 min-h-[44px] text-white text-sm" placeholder="Enter your name" data-testid="input-guest-name" aria-label="Guest display name" />
                           <button type="submit" className="text-amber-400 hover:text-amber-300 font-medium" data-testid="btn-guest-name-save">Save</button>
-                          <button type="button" onClick={() => setIsEditingGuestName(false)} className="text-gray-400 hover:text-gray-300" data-testid="btn-guest-name-cancel">Cancel</button>
+                          <button type="button" onClick={() => { setIsEditingGuestName(false); setGuestNameError(null); }} className="text-gray-400 hover:text-gray-300" data-testid="btn-guest-name-cancel">Cancel</button>
+                          {guestNameError && <p role="alert" className="w-full text-red-300" data-testid="error-guest-name-change">{guestNameError}</p>}
                         </form>
                       ) : (
                         <>
@@ -2177,13 +2259,14 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                         <GuestNamePrompt 
                           slug={bootstrap.slug} 
                           onSubmit={handleGuestNameSubmit}
+                          error={guestNameError}
                           data-testid="guest-name-prompt-mobile"
                         />
                       </div>
                     ) : viewer.isUnlocked ? (
                       <Chat
-                        messages={chatV2.messages}
-                        onSend={chatV2.sendMessage}
+                        messages={chatMessages}
+                        onSend={sendChat}
                         currentUserId={chatV2.currentUserId}
                         mode="embedded"
                         title=""
@@ -2327,7 +2410,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                       <div className="px-4 py-2 border-b border-outline bg-amber-900/20 flex items-center justify-between text-xs" data-testid="guest-name-bar">
                         {isEditingGuestName ? (
                           <form
-                            className="flex items-center gap-2 w-full"
+                            className="flex flex-wrap items-center gap-2 w-full"
                             onSubmit={(e) => {
                               e.preventDefault();
                               const input = e.currentTarget.elements.namedItem('guestName') as HTMLInputElement;
@@ -2337,7 +2420,8 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                           >
                             <input name="guestName" type="text" defaultValue={guestDisplayName || ''} maxLength={50} autoFocus className="flex-1 bg-black/40 border border-amber-600/50 rounded px-2 py-1 min-h-[44px] text-white text-sm" placeholder="Enter your name" data-testid="input-guest-name" aria-label="Guest display name" />
                             <button type="submit" className="text-amber-400 hover:text-amber-300 font-medium" data-testid="btn-guest-name-save">Save</button>
-                            <button type="button" onClick={() => setIsEditingGuestName(false)} className="text-gray-400 hover:text-gray-300" data-testid="btn-guest-name-cancel">Cancel</button>
+                            <button type="button" onClick={() => { setIsEditingGuestName(false); setGuestNameError(null); }} className="text-gray-400 hover:text-gray-300" data-testid="btn-guest-name-cancel">Cancel</button>
+                            {guestNameError && <p role="alert" className="w-full text-red-300" data-testid="error-guest-name-change">{guestNameError}</p>}
                           </form>
                         ) : (
                           <>
@@ -2357,13 +2441,14 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                           <GuestNamePrompt 
                             slug={bootstrap.slug} 
                             onSubmit={handleGuestNameSubmit}
+                            error={guestNameError}
                             data-testid="guest-name-prompt-desktop"
                           />
                         </div>
                       ) : viewer.isUnlocked ? (
                         <Chat
-                          messages={chatV2.messages}
-                          onSend={chatV2.sendMessage}
+                          messages={chatMessages}
+                          onSend={sendChat}
                           currentUserId={chatV2.currentUserId}
                           mode="embedded"
                           title=""
@@ -2488,13 +2573,23 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
         <ViewerAuthModal
           isOpen={showViewerAuthModal}
           onClose={() => setShowViewerAuthModal(false)}
-          onRegister={handleViewerRegister}
+          onRegister={handleJoinSubmit}
           isLoading={viewer.isLoading}
-          error={viewer.error}
-          title="Join the Chat"
-          description="Register your email to start chatting"
+          error={allowNameOnly ? guestNameError : viewer.error}
+          nameOnly={allowNameOnly}
+          title={joinReason === 'score' ? 'Add your name' : 'Join the Chat'}
+          description={
+            joinReason === 'score'
+              ? allowNameOnly
+                ? 'The coach lets fans keep score. Your name shows next to the changes you make.'
+                : 'The coach lets fans keep score. Register your name and email to change the score.'
+              : allowNameOnly
+                ? 'Type the name to show next to your messages.'
+                : 'Register your email to start chatting'
+          }
+          submitLabel={joinReason === 'score' ? 'Save my name' : undefined}
           defaultEmail={globalAuth.viewerEmail || ''}
-          defaultName={globalAuth.viewerName || ''}
+          defaultName={allowNameOnly ? savedGuestName(pageSlug) || '' : globalAuth.viewerName || ''}
         />
 
         {/* Debug Panel - shows in dev or with ?debug=true */}
@@ -2516,6 +2611,6 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
         />
       </div>
     </div>
+    </ScoreEditGate.Provider>
   );
 }
-

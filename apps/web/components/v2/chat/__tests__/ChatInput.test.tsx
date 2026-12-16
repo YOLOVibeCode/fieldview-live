@@ -162,6 +162,50 @@ describe('ChatInput', () => {
     });
   });
   
+  describe('a message that does not go through', () => {
+    it('comes back into the box with the reason shown', async () => {
+      const onSend = vi.fn().mockRejectedValue(new Error('Your sign-in expired. Enter your name again to take part.'));
+      render(<ChatInput onSend={onSend} />);
+      const input = screen.getByPlaceholderText(/type.*message/i);
+
+      fireEvent.change(input, { target: { value: 'Great save!' } });
+      fireEvent.click(screen.getByLabelText(/send message/i));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('error-chat-send')).toHaveTextContent(
+          'Your sign-in expired. Enter your name again to take part.',
+        );
+      });
+      expect(input).toHaveValue('Great save!');
+    });
+
+    it('clears the reason once the viewer types again', async () => {
+      const onSend = vi.fn().mockRejectedValue(new Error('Chat is turned off for this game.'));
+      render(<ChatInput onSend={onSend} />);
+      const input = screen.getByPlaceholderText(/type.*message/i);
+
+      fireEvent.change(input, { target: { value: 'Hello' } });
+      fireEvent.click(screen.getByLabelText(/send message/i));
+      await waitFor(() => expect(screen.getByTestId('error-chat-send')).toBeInTheDocument());
+
+      fireEvent.change(input, { target: { value: 'Hello again' } });
+      expect(screen.queryByTestId('error-chat-send')).not.toBeInTheDocument();
+    });
+
+    it('shows nothing when the message is sent', async () => {
+      const onSend = vi.fn().mockResolvedValue(undefined);
+      render(<ChatInput onSend={onSend} />);
+      const input = screen.getByPlaceholderText(/type.*message/i);
+
+      fireEvent.change(input, { target: { value: 'Hello' } });
+      fireEvent.click(screen.getByLabelText(/send message/i));
+
+      await waitFor(() => expect(onSend).toHaveBeenCalledWith('Hello'));
+      expect(input).toHaveValue('');
+      expect(screen.queryByTestId('error-chat-send')).not.toBeInTheDocument();
+    });
+  });
+
   describe('accessibility', () => {
     it('should have proper ARIA label on input', () => {
       render(<ChatInput onSend={() => {}} />);
