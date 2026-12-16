@@ -170,3 +170,32 @@ describe('POST /api/public/direct/:slug/viewer/unlock registration email', () =>
     });
   });
 });
+
+describe('POST /api/public/direct/:slug/viewer/unlock with a one-word name', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sendEmailMock.mockResolvedValue(undefined);
+    mockStreamAndViewer();
+    regFindUnique.mockResolvedValue({ id: 'reg-1' });
+  });
+
+  it('signs the viewer in under the one name the form asks for', async () => {
+    // The page's form has a single name field and sends what is left after the first word as lastName.
+    const res = await request(app())
+      .post('/api/public/direct/stingquinn/viewer/unlock')
+      .send({ email: 'parent@example.com', firstName: 'Pat', lastName: '' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.viewer.displayName).toBe('Pat');
+    expect(viewerUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({ create: expect.objectContaining({ firstName: 'Pat', lastName: '' }) }),
+    );
+  });
+
+  it('still refuses a missing name', async () => {
+    const res = await request(app())
+      .post('/api/public/direct/stingquinn/viewer/unlock')
+      .send({ email: 'parent@example.com', firstName: '  ', lastName: '' });
+    expect(res.status).toBe(400);
+  });
+});

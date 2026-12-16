@@ -54,6 +54,23 @@ describe('ChatRepository', () => {
       });
     });
 
+    it('reads one room: the team page, or a game page with the team\'s report cards', async () => {
+      mockPrisma.gameChatMessage.findMany.mockResolvedValue([]);
+      mockPrisma.gameChatMessage.count.mockResolvedValue(0);
+
+      await repository.getRecentMessages('game-1', 50, null);
+      expect(mockPrisma.gameChatMessage.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({ where: { gameId: 'game-1', directStreamEventId: null } }),
+      );
+
+      const gameRoom = { gameId: 'game-1', OR: [{ directStreamEventId: 'ev-1' }, { kind: 'game_event' }] };
+      await repository.getRecentMessages('game-1', 50, 'ev-1');
+      expect(mockPrisma.gameChatMessage.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: gameRoom }));
+
+      await repository.countMessages('game-1', 'ev-1');
+      expect(mockPrisma.gameChatMessage.count).toHaveBeenLastCalledWith({ where: gameRoom });
+    });
+
     it('respects custom limit', async () => {
       mockPrisma.gameChatMessage.findMany.mockResolvedValue([]);
 
