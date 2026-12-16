@@ -34,6 +34,18 @@ export function parseLinkText(body: string): string | null {
   return match ? match[1] : null;
 }
 
+/** Six digits alone, maybe split 3 and 3: what a phone's "Copy Code" puts in a text. */
+const BARE_CODE = /^(\d{3})[ -]?(\d{3})$/;
+
+/**
+ * The code in a text that is only the code, or null. It counts as a LINK text
+ * only when a login is waiting on the phone that sent it; the engine checks.
+ */
+export function parseBareCode(body: string): string | null {
+  const match = BARE_CODE.exec(body.trim());
+  return match ? `${match[1]}${match[2]}` : null;
+}
+
 /** What the log keeps of a LINK text, so the code is never stored. */
 export function maskLinkText(): string {
   return 'LINK ******';
