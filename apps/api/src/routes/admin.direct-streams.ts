@@ -434,7 +434,7 @@ router.patch('/:id', (req: Request, res: Response, next: NextFunction) => {
     } catch (error: any) {
       logger.error({ error, id: req.params.id }, 'Failed to update DirectStream');
       if (error.code === 'P2025') {
-        throw new NotFoundError('DirectStream not found');
+        return next(new NotFoundError('DirectStream not found'));
       }
       next(error);
     }

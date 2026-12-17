@@ -771,7 +771,7 @@ router.post(
         });
       } catch (error) {
         if (error instanceof z.ZodError) {
-          throw new BadRequestError('Invalid request', error.errors);
+          return next(new BadRequestError('Invalid request', error.errors));
         }
         logger.error({ error, slug: req.params.slug }, 'Failed to update settings');
         next(error);
