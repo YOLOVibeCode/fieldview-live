@@ -30,6 +30,8 @@ export interface ChatMessageProps {
   isOwn?: boolean;
   isSystem?: boolean;
   isAdminBroadcast?: boolean;
+  /** Who is announcing. The coach's announcements say ADMIN; FieldView's say FieldView. */
+  broadcastLabel?: string;
   variant?: 'default' | 'compact' | 'twitch';
   className?: string;
   'data-testid'?: string;
@@ -60,6 +62,7 @@ export function ChatMessage({
   isOwn = false,
   isSystem = false,
   isAdminBroadcast = false,
+  broadcastLabel = 'ADMIN',
   variant = 'default',
   className,
   'data-testid': dataTestId,
@@ -72,7 +75,7 @@ export function ChatMessage({
       <div
         role="article"
         data-testid={dataTestId || 'chat-message-admin-broadcast'}
-        aria-label={`Admin broadcast: ${message}`}
+        aria-label={`${broadcastLabel === 'ADMIN' ? 'Admin broadcast' : `Announcement from ${broadcastLabel}`}: ${message}`}
         className={cn(
           'flex items-start gap-2 py-1.5 px-3 rounded-md',
           'bg-amber-900/40 border border-amber-500/50',
@@ -86,7 +89,7 @@ export function ChatMessage({
           </svg>
         </span>
         <div className="min-w-0 flex-1">
-          <span className="font-semibold text-amber-400">ADMIN</span>
+          <span className="font-semibold text-amber-400">{broadcastLabel}</span>
           <span className="text-white/90">: {message}</span>
         </div>
       </div>

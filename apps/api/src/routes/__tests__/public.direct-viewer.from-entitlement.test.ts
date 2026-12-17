@@ -107,4 +107,21 @@ describe('POST /direct/:slug/viewer/from-entitlement', () => {
     expect(res.status).toBe(409);
     expect(res.body.viewerToken).toBeUndefined();
   });
+
+  it('does not sign a buyer in under a name that reads as the coach (409: the page asks for another)', async () => {
+    db.entitlement.findUnique.mockResolvedValue(entitlement({}, { ...BUYER, firstName: 'Coach', lastName: '' }));
+    const res = await signIn('ticket-1');
+    expect(res.status).toBe(409);
+    expect(res.body.error.message).toBe('That name is kept for the coach. Pick another one.');
+    expect(res.body.error.details).toEqual({ reason: 'name_reserved' });
+    expect(res.body.viewerToken).toBeUndefined();
+    expect(db.directStreamRegistration.create).not.toHaveBeenCalled();
+  });
+
+  it('signs in a buyer whose own name merely starts with Coach', async () => {
+    db.entitlement.findUnique.mockResolvedValue(entitlement({}, { ...BUYER, firstName: 'Coach', lastName: 'Mike' }));
+    const res = await signIn('ticket-1');
+    expect(res.status).toBe(200);
+    expect(res.body.viewer.displayName).toBe('Coach M.');
+  });
 });

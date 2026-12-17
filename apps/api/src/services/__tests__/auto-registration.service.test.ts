@@ -138,6 +138,21 @@ describe('AutoRegistrationService (TDD)', () => {
       ).rejects.toThrow('Viewer identity not found: nonexistent');
     });
 
+    it.each([
+      ['a name-only guest', 'anon-6f1c2d3e@guest.fieldview.live'],
+      ["a coach's own viewer row", 'admin@tchs.fieldview.live'],
+    ])('refuses %s: only someone who signed up with an email is carried to another page', async (_who, email) => {
+      vi.mocked(mockDirectStreamReader.getBySlug).mockResolvedValue(mockStream);
+      vi.mocked(mockViewerIdentityReader.getById).mockResolvedValue({ ...mockViewer, email });
+
+      await expect(service.autoRegister('tchs', 'viewer-123')).rejects.toMatchObject({
+        statusCode: 403,
+        message: 'Sign up with your email to join this page.',
+      });
+      expect(mockRegistrationChecker.getExistingRegistration).not.toHaveBeenCalled();
+      expect(mockRegistrationCreator.createRegistration).not.toHaveBeenCalled();
+    });
+
     it('should return existing registration if already registered', async () => {
       vi.mocked(mockDirectStreamReader.getBySlug).mockResolvedValue(mockStream);
       vi.mocked(mockViewerIdentityReader.getById).mockResolvedValue(mockViewer);

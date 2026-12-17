@@ -10,6 +10,7 @@ import { generateViewerToken } from '../lib/viewer-jwt';
 import { verifyToken } from '../lib/jwt';
 import { ensureGameForDirectStream } from '../lib/ensure-game';
 import { getChatPubSub } from '../lib/chat-pubsub';
+import { chatRoomKey, type ChatRoom } from '../lib/chat-room';
 import { NotFoundError, BadRequestError, UnauthorizedError, AppError } from '../lib/errors';
 import {
   SavePaymentMethodSchema,
@@ -770,7 +771,7 @@ router.post(
         });
       } catch (error) {
         if (error instanceof z.ZodError) {
-          throw new BadRequestError('Invalid request', error.errors);
+          return next(new BadRequestError('Invalid request', error.errors));
         }
         logger.error({ error, slug: req.params.slug }, 'Failed to update settings');
         next(error);
@@ -779,7 +780,26 @@ router.post(
   }
 );
 
-// POST /api/direct/:slug/admin-broadcast - Send admin broadcast to all viewers (JWT protected)
+/**
+ * The chat room of a page: the team page's, or one game's. Null when the page (or the
+ * game) does not exist, or nobody has signed in to its chat yet (no Game row).
+ */
+async function chatRoomForPage(parentSlug: string, eventSlug?: string): Promise<ChatRoom | null> {
+  const stream = await prisma.directStream.findUnique({
+    where: { slug: parentSlug },
+    select: { id: true, gameId: true },
+  });
+  if (!stream?.gameId) return null;
+  if (!eventSlug) return { gameId: stream.gameId, eventId: null };
+  const event = await prisma.directStreamEvent.findUnique({
+    where: { directStreamId_eventSlug: { directStreamId: stream.id, eventSlug } },
+    select: { id: true },
+  });
+  return event ? { gameId: stream.gameId, eventId: event.id } : null;
+}
+
+// POST /api/direct/:slug/admin-broadcast - The coach's announcement to everyone on this page (JWT protected).
+// On a game page (`team/game`) it reaches that game's viewers; on the team page, the team page's.
 const AdminBroadcastSchema = z.object({
   message: z.string().min(1).max(240),
 });
@@ -789,8 +809,8 @@ router.post(
   (req: Request, res: Response, next: NextFunction) => {
     void (async () => {
       try {
-        const slug = (req.params.slug ?? '').toLowerCase();
-        if (!slug) {
+        const { key, parentSlug, eventSlug } = parseDirectKey(req.params.slug ?? '');
+        if (!parentSlug) {
           throw new BadRequestError('Slug is required');
         }
         const parsed = AdminBroadcastSchema.safeParse(req.body);
@@ -799,17 +819,14 @@ router.post(
         }
         const { message } = parsed.data;
 
-        const directStream = await prisma.directStream.findUnique({
-          where: { slug },
-          select: { gameId: true },
-        });
-        if (!directStream?.gameId) {
-          throw new BadRequestError('Stream has no chat game linked; cannot broadcast');
+        const room = await chatRoomForPage(parentSlug, eventSlug);
+        if (!room) {
+          throw new BadRequestError('Nobody has joined this page\'s chat yet, so there is no one to announce to.');
         }
 
         const pubsub = getChatPubSub();
-        await pubsub.publishBroadcast(directStream.gameId, { message });
-        logger.info({ slug, gameId: directStream.gameId }, 'Admin broadcast sent');
+        await pubsub.publishBroadcast(chatRoomKey(room), { message });
+        logger.info({ slug: key, gameId: room.gameId }, 'Admin broadcast sent');
         return res.json({ success: true });
       } catch (error) {
         logger.error({ error, slug: req.params.slug }, 'Failed to send admin broadcast');
@@ -1365,34 +1382,24 @@ router.post(
   }
 );
 
-// GET /api/direct/:slug/viewer-count - Get live viewer count (public, no auth)
+// GET /api/direct/:slug/viewer-count - People in this page's chat right now (public, no auth).
+// A game page counts its own viewers, not the whole team's.
 router.get(
   '/:slug/viewer-count',
-  (req: Request, res: Response, next: NextFunction) => {
+  (req: Request, res: Response) => {
     const { slug } = req.params;
     if (!slug) {
       throw new BadRequestError('Slug is required');
     }
 
-    const key = slug.toLowerCase();
-    const parts = key.split('/');
-    const parentSlug = parts.length >= 2 ? parts[0] : key;
-    const gameTitle = `Direct Stream: ${parentSlug}`;
-
     void (async () => {
       try {
-        const game = await prisma.game.findFirst({
-          where: { title: gameTitle },
-          select: { id: true },
-        });
-
-        if (!game) {
+        const { parentSlug, eventSlug } = parseDirectKey(slug);
+        const room = await chatRoomForPage(parentSlug, eventSlug);
+        if (!room) {
           return res.json({ count: 0 });
         }
-
-        const pubsub = getChatPubSub();
-        const count = pubsub.getSubscriberCount(game.id);
-        return res.json({ count });
+        return res.json({ count: getChatPubSub().getSubscriberCount(chatRoomKey(room)) });
       } catch (error) {
         logger.error({ error, slug }, 'Failed to get viewer count');
         return res.json({ count: 0 });

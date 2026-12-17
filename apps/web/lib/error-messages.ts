@@ -63,3 +63,31 @@ export function getUserFriendlyMessage(error: unknown): string {
   }
   return 'An unexpected error occurred.';
 }
+
+/**
+ * For chat, the scoreboard and joining: the server says exactly why it refused
+ * ("Enter your name to take part.", "Chat is turned off for this game."), and that
+ * is what the viewer needs to read. Other failures keep the general wording.
+ */
+export function getParticipationMessage(error: unknown): string {
+  if (
+    error instanceof ApiError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 429 &&
+    error.message &&
+    error.message !== 'An error occurred' &&
+    error.message !== 'Unknown error' &&
+    error.message !== 'Validation failed'
+  ) {
+    return error.message;
+  }
+  return getUserFriendlyMessage(error);
+}
+
+/** The HTTP status behind an error from the API, or from a transport that kept it. */
+export function errorStatus(error: unknown): number | null {
+  if (error instanceof ApiError) return error.status;
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === 'number' ? status : null;
+}

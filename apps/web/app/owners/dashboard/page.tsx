@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 
 import { DirectStreamLink } from '@/components/DirectStreamLink';
+import { PlatformAnnouncements } from '@/components/v2/PlatformAnnouncements';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -197,6 +198,9 @@ function DashboardInner() {
           </div>
         </div>
       </header>
+
+      {/* News from FieldView (posted by the super admin) */}
+      <PlatformAnnouncements />
 
       <main className="container mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
         {showConnectedToast && (
