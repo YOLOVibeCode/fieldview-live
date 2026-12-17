@@ -19,7 +19,10 @@
 
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
+
+import { ApiError } from '@/lib/api-client';
 
 // ---------------------------------------------------------------------------
 // Configurable mocks — defaults overridden per-test via mockXxx.mockReturnValue
@@ -159,6 +162,17 @@ vi.mock('@/components/CoachLiveStreamOffer', () => ({
   CoachLiveStreamOffer: () => null,
 }));
 
+// The video player. It fails by default, which is what the error-state tests need; a test
+// that needs what the page draws over the video (the score line) sets `works`.
+const mockPlayer = { works: false };
+vi.mock('@/components/v2/video/StreamPlayer', () => ({
+  StreamPlayer: ({ onStatusChange, children }: { onStatusChange: (s: string) => void; children?: ReactNode }) => {
+    if (mockPlayer.works) return <div data-testid="mock-stream-player">{children}</div>;
+    onStatusChange('error');
+    return <div data-testid="mock-stream-player">Mock Player</div>;
+  },
+}));
+
 const mockCollapsiblePanel = vi.fn(() => ({
   collapsed: false,
   isCollapsed: false,
@@ -226,19 +240,18 @@ function setupFetch(bootstrap: ReturnType<typeof makeBootstrap>, route?: Route) 
   });
 }
 
+/** One object for every render, so a re-render of the page is not taken for a new page. */
+const PAGE_CONFIG = {
+  slug: 'test-stream',
+  title: 'Fallback Title',
+  bootstrapUrl: 'http://localhost:4301/api/public/direct/test-stream/bootstrap',
+};
+
 async function renderPage(bootstrapOverrides: Record<string, unknown> = {}, route?: Route) {
   const bootstrap = makeBootstrap(bootstrapOverrides);
   setupFetch(bootstrap, route);
   const { DirectStreamPageBase } = await import('../DirectStreamPageBase');
-  const result = render(
-    <DirectStreamPageBase
-      config={{
-        slug: 'test-stream',
-        title: 'Fallback Title',
-        bootstrapUrl: 'http://localhost:4301/api/public/direct/test-stream/bootstrap',
-      }}
-    />,
-  );
+  const result = render(<DirectStreamPageBase config={PAGE_CONFIG} />);
   await waitFor(() => {
     expect(screen.getByText(/Test Stream Title|Fallback Title/)).toBeInTheDocument();
   }, { timeout: 3000 });
@@ -256,6 +269,7 @@ describe('DirectStreamPageBase integration', () => {
     localStorageMock.clear();
     Object.defineProperty(globalThis, 'localStorage', { value: localStorageMock, writable: true });
     vi.stubGlobal('fetch', vi.fn());
+    mockPlayer.works = false;
     mockOwnerAdminUnlock.mockReturnValue({
       adminToken: null,
       canEditPayments: false,
@@ -562,12 +576,6 @@ describe('DirectStreamPageBase integration', () => {
     it('should show a single error overlay and unmount the player', async () => {
       const bootstrap = makeBootstrap({ streamUrl: 'https://stream.example.com/live.m3u8' });
       setupFetch(bootstrap);
-      vi.mock('@/components/v2/video/StreamPlayer', () => ({
-        StreamPlayer: ({ onStatusChange }: { onStatusChange: (s: string) => void }) => {
-          onStatusChange('error');
-          return <div data-testid="mock-stream-player">Mock Player</div>;
-        },
-      }));
       const { DirectStreamPageBase } = await import('../DirectStreamPageBase');
       render(
         <DirectStreamPageBase
@@ -583,12 +591,6 @@ describe('DirectStreamPageBase integration', () => {
     it('should show "Unable to Load Stream" and Open Admin Panel button when status is error', async () => {
       const bootstrap = makeBootstrap({ streamUrl: 'https://stream.example.com/live.m3u8' });
       setupFetch(bootstrap);
-      vi.mock('@/components/v2/video/StreamPlayer', () => ({
-        StreamPlayer: ({ onStatusChange }: { onStatusChange: (s: string) => void }) => {
-          onStatusChange('error');
-          return <div data-testid="mock-stream-player">Mock Player</div>;
-        },
-      }));
       const { DirectStreamPageBase } = await import('../DirectStreamPageBase');
       render(
         <DirectStreamPageBase
@@ -1048,6 +1050,445 @@ describe('DirectStreamPageBase integration', () => {
       await renderPage({ scoreboardEnabled: true, allowViewerScoreEdit: false, allowAnonymousChat: true, chatEnabled: false });
       await screen.findByTestId('scoreboard-v2');
       expect(screen.queryByTestId('score-card-button')).not.toBeInTheDocument();
+    });
+  });
+
+  // ====================================================================
+  // The clock and the half, refused saves, guests, and a message that was not sent
+  // ====================================================================
+  /** The switches of the one real team in production on 2026-12-16 (TCHS): anyone may change the score. */
+  const TCHS_SWITCHES = {
+    scoreboardEnabled: true,
+    allowViewerScoreEdit: true,
+    allowAnonymousScoreEdit: true,
+    allowViewerReporting: false,
+    allowAnonymousChat: false,
+    chatEnabled: false,
+  };
+  const quietBoard = () => ({
+    homeTeam: { name: 'Home', score: 0, color: '#333', abbreviation: 'H' },
+    awayTeam: { name: 'Away', score: 0, color: '#333', abbreviation: 'A' },
+    period: null,
+    time: null,
+  });
+  /** A game in play: the half and the clock are on the board, and every save works. */
+  const liveBoard = (over: Record<string, unknown> = {}) => ({
+    homeTeam: { name: 'Tigers', score: 1, color: '#333', abbreviation: 'TIG' },
+    awayTeam: { name: 'Bears', score: 0, color: '#333', abbreviation: 'BEA' },
+    period: '1st Half',
+    time: '12:00',
+    sportId: 'soccer',
+    clockRunning: true,
+    isLoading: false,
+    error: null,
+    saveError: null,
+    updateScore: vi.fn().mockResolvedValue(undefined),
+    setClock: vi.fn().mockResolvedValue(undefined),
+    setPeriod: vi.fn().mockResolvedValue(undefined),
+    runClock: vi.fn().mockResolvedValue(undefined),
+    refresh: vi.fn().mockResolvedValue(undefined),
+    ...over,
+  });
+  const signedInViewer = (over: Record<string, unknown> = {}) => ({
+    ...lockedViewer(),
+    isUnlocked: true,
+    viewerId: 'v-1',
+    token: 'jwt-token',
+    ...over,
+  });
+  const signInRanOut = () =>
+    new ApiError(401, 'UNAUTHORIZED', 'Your sign-in expired. Enter your name again to take part.');
+  const PLAYING = { streamUrl: 'https://stream.example.com/live.m3u8' };
+
+  describe('The clock and the half where anyone may change the score', () => {
+    beforeEach(() => {
+      mockViewerIdentity.mockReturnValue(lockedViewer());
+      mockGameChat.mockReturnValue(quietChat());
+      mockGlobalAuth.mockReturnValue(signedOut());
+      mockScoreboardData.mockReturnValue(liveBoard());
+    });
+    afterEach(() => {
+      mockScoreboardData.mockReturnValue(quietBoard());
+    });
+
+    it('asks a signed-out fan for a name when they tap the half, instead of opening it', async () => {
+      await renderPage(TCHS_SWITCHES);
+      const user = userEvent.setup();
+
+      await user.click(await screen.findByTestId('btn-panel-change-half'));
+
+      expect(await screen.findByText('Add your name')).toBeInTheDocument();
+      expect(
+        screen.getByText('The coach lets fans keep score. Register your name and email to change the clock or the half.'),
+      ).toBeInTheDocument();
+      const sheet = screen.getByTestId('form-viewer-register');
+      expect(within(sheet).getByTestId('input-name')).toBeInTheDocument();
+      expect(within(sheet).getByTestId('input-email')).toBeInTheDocument();
+      expect(screen.queryByTestId('sheet-change-half')).not.toBeInTheDocument();
+    });
+
+    it('asks a signed-out fan for a name when they tap the clock, instead of opening it', async () => {
+      mockPlayer.works = true;
+      await renderPage({ ...TCHS_SWITCHES, ...PLAYING });
+      const user = userEvent.setup();
+
+      await user.click(await screen.findByTestId('btn-overlay-clock'));
+
+      expect(await screen.findByText('Add your name')).toBeInTheDocument();
+      expect(screen.queryByTestId('sheet-clock-edit')).not.toBeInTheDocument();
+    });
+
+    it('asks for just a name where the coach lets people join with one', async () => {
+      await renderPage({ ...TCHS_SWITCHES, allowAnonymousChat: true });
+      const user = userEvent.setup();
+
+      await user.click(await screen.findByTestId('btn-panel-change-half'));
+
+      expect(await screen.findByText('Add your name')).toBeInTheDocument();
+      const sheet = screen.getByTestId('form-viewer-register');
+      expect(within(sheet).getByTestId('input-name')).toBeInTheDocument();
+      expect(within(sheet).queryByTestId('input-email')).not.toBeInTheDocument();
+    });
+
+    it('still lets them change the score without a name', async () => {
+      await renderPage(TCHS_SWITCHES);
+      const user = userEvent.setup();
+
+      const cards = await screen.findAllByTestId('score-card-button');
+      await user.click(cards[0]!);
+
+      await waitFor(() => expect(document.getElementById('score-edit-title')).toBeInTheDocument());
+      expect(screen.queryByText('Add your name')).not.toBeInTheDocument();
+    });
+
+    it('opens the half and the clock for a fan who is signed in', async () => {
+      mockPlayer.works = true;
+      mockViewerIdentity.mockReturnValue(signedInViewer());
+      await renderPage({ ...TCHS_SWITCHES, ...PLAYING });
+      const user = userEvent.setup();
+
+      await user.click(await screen.findByTestId('btn-panel-change-half'));
+      expect(await screen.findByTestId('sheet-change-half')).toBeInTheDocument();
+      await user.click(screen.getByTestId('btn-cancel-half'));
+
+      await user.click(screen.getByTestId('btn-overlay-clock'));
+      expect(await screen.findByTestId('sheet-clock-edit')).toBeInTheDocument();
+      expect(screen.queryByText('Add your name')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('A scoreboard change the server refuses for want of a sign-in', () => {
+    const dropToken = vi.fn();
+
+    beforeEach(() => {
+      dropToken.mockReset();
+      // As the real hook does: forgetting a sign-in leaves the fan signed out.
+      dropToken.mockImplementation(() => {
+        mockViewerIdentity.mockReturnValue({ ...lockedViewer(), dropToken });
+      });
+      mockViewerIdentity.mockReturnValue(signedInViewer({ dropToken }));
+      mockGameChat.mockReturnValue(quietChat());
+      mockGlobalAuth.mockReturnValue(signedOut());
+    });
+    afterEach(() => {
+      mockScoreboardData.mockReturnValue(quietBoard());
+    });
+
+    const expectNameSheetWithReason = async () => {
+      expect(await screen.findByText('Add your name')).toBeInTheDocument();
+      expect(screen.getByTestId('error-viewer-auth')).toHaveTextContent(
+        'Your sign-in expired. Enter your name again to take part.',
+      );
+      // The sign-in the server refused is forgotten, so the next one starts clean.
+      expect(dropToken).toHaveBeenCalledTimes(1);
+    };
+
+    it('turns a refused half into the name sheet, not a message with no field', async () => {
+      const setPeriod = vi.fn().mockRejectedValue(signInRanOut());
+      mockScoreboardData.mockReturnValue(liveBoard({ setPeriod }));
+      await renderPage(TCHS_SWITCHES);
+      const user = userEvent.setup();
+
+      await user.click(await screen.findByTestId('btn-panel-change-half'));
+      await user.click(await screen.findByTestId('btn-half-2'));
+
+      await expectNameSheetWithReason();
+      expect(setPeriod).toHaveBeenCalledWith(2);
+      await waitFor(() => expect(screen.queryByTestId('sheet-change-half')).not.toBeInTheDocument());
+      expect(screen.queryByTestId('error-half')).not.toBeInTheDocument();
+    });
+
+    it('closes that name sheet again once the page has signed a returning fan back in', async () => {
+      const setPeriod = vi.fn().mockRejectedValue(signInRanOut());
+      mockScoreboardData.mockReturnValue(liveBoard({ setPeriod }));
+      const view = await renderPage(TCHS_SWITCHES);
+      const user = userEvent.setup();
+
+      await user.click(await screen.findByTestId('btn-panel-change-half'));
+      await user.click(await screen.findByTestId('btn-half-2'));
+      await expectNameSheetWithReason();
+
+      // The page signs a fan it knows back in by itself; nothing is left to ask.
+      mockViewerIdentity.mockReturnValue(signedInViewer({ dropToken }));
+      const { DirectStreamPageBase } = await import('../DirectStreamPageBase');
+      view.rerender(<DirectStreamPageBase config={PAGE_CONFIG} />);
+
+      await waitFor(() => expect(screen.queryByText('Add your name')).not.toBeInTheDocument());
+    });
+
+    it('keeps the name sheet open while the fan is still signed out', async () => {
+      const setPeriod = vi.fn().mockRejectedValue(signInRanOut());
+      mockScoreboardData.mockReturnValue(liveBoard({ setPeriod }));
+      const view = await renderPage(TCHS_SWITCHES);
+      const user = userEvent.setup();
+
+      await user.click(await screen.findByTestId('btn-panel-change-half'));
+      await user.click(await screen.findByTestId('btn-half-2'));
+      await expectNameSheetWithReason();
+
+      const { DirectStreamPageBase } = await import('../DirectStreamPageBase');
+      view.rerender(<DirectStreamPageBase config={PAGE_CONFIG} />);
+
+      expect(screen.getByText('Add your name')).toBeInTheDocument();
+      expect(screen.getByTestId('error-viewer-auth')).toBeInTheDocument();
+    });
+
+    describe('for a fan the page knows by email, whom it signs back in by itself', () => {
+      const knownByEmail = () => ({
+        ...signedOut(),
+        isAuthenticated: true,
+        viewerIdentityId: 'v-1',
+        viewerEmail: 'pat@example.com',
+        viewerFirstName: 'Pat',
+      });
+      const RENEWED = 'Your sign-in had run out, so that was not saved. Save it again.';
+
+      beforeEach(() => {
+        mockGlobalAuth.mockReturnValue(knownByEmail());
+      });
+
+      it('keeps them in the sheet with the reason, and saves on the second go', async () => {
+        const setPeriod = vi.fn().mockRejectedValueOnce(signInRanOut()).mockResolvedValue(undefined);
+        mockScoreboardData.mockReturnValue(liveBoard({ setPeriod }));
+        const view = await renderPage(TCHS_SWITCHES);
+        const user = userEvent.setup();
+
+        await user.click(await screen.findByTestId('btn-panel-change-half'));
+        await user.click(await screen.findByTestId('btn-half-2'));
+
+        expect(await screen.findByTestId('error-half')).toHaveTextContent(RENEWED);
+        expect(screen.getByTestId('sheet-change-half')).toBeInTheDocument();
+        expect(screen.queryByText('Add your name')).not.toBeInTheDocument();
+        expect(dropToken).toHaveBeenCalledTimes(1);
+
+        // The page's own sign-in has come back by the time they press again.
+        mockViewerIdentity.mockReturnValue(signedInViewer({ dropToken }));
+        const { DirectStreamPageBase } = await import('../DirectStreamPageBase');
+        view.rerender(<DirectStreamPageBase config={PAGE_CONFIG} />);
+        await user.click(await screen.findByTestId('btn-half-2'));
+
+        await waitFor(() => expect(screen.queryByTestId('sheet-change-half')).not.toBeInTheDocument());
+        expect(setPeriod).toHaveBeenCalledTimes(2);
+        expect(screen.queryByText('Add your name')).not.toBeInTheDocument();
+      });
+
+      it('asks for a name after all when the sign-in did not come back', async () => {
+        const noSignIn = new ApiError(401, 'UNAUTHORIZED', 'Enter your name to take part.');
+        const setPeriod = vi.fn().mockRejectedValueOnce(signInRanOut()).mockRejectedValue(noSignIn);
+        mockScoreboardData.mockReturnValue(liveBoard({ setPeriod }));
+        const view = await renderPage(TCHS_SWITCHES);
+        const user = userEvent.setup();
+
+        await user.click(await screen.findByTestId('btn-panel-change-half'));
+        await user.click(await screen.findByTestId('btn-half-2'));
+        expect(await screen.findByTestId('error-half')).toHaveTextContent(RENEWED);
+
+        // Still signed out (the stand-in hook does not re-render the page by itself, the real
+        // one does): this save goes without a sign-in and is refused for that.
+        const { DirectStreamPageBase } = await import('../DirectStreamPageBase');
+        view.rerender(<DirectStreamPageBase config={PAGE_CONFIG} />);
+        await user.click(screen.getByTestId('btn-half-2'));
+
+        expect(await screen.findByText('Add your name')).toBeInTheDocument();
+        expect(screen.getByTestId('error-viewer-auth')).toHaveTextContent('Enter your name to take part.');
+        await waitFor(() => expect(screen.queryByTestId('sheet-change-half')).not.toBeInTheDocument());
+      });
+
+      it('goes straight to the sign-in on a page with tickets, where the page signs nobody in', async () => {
+        const setPeriod = vi.fn().mockRejectedValue(signInRanOut());
+        mockScoreboardData.mockReturnValue(liveBoard({ setPeriod }));
+        await renderPage({ ...TCHS_SWITCHES, paywallEnabled: true, priceInCents: 500 });
+        const user = userEvent.setup();
+
+        await user.click(await screen.findByTestId('btn-panel-change-half'));
+        await user.click(await screen.findByTestId('btn-half-2'));
+
+        await waitFor(() => expect(dropToken).toHaveBeenCalledTimes(1));
+        expect(screen.queryByText(RENEWED)).not.toBeInTheDocument();
+      });
+    });
+
+    it('turns a refused clock into the name sheet', async () => {
+      mockPlayer.works = true;
+      const setClock = vi.fn().mockRejectedValue(signInRanOut());
+      mockScoreboardData.mockReturnValue(liveBoard({ setClock }));
+      await renderPage({ ...TCHS_SWITCHES, ...PLAYING });
+      const user = userEvent.setup();
+
+      await user.click(await screen.findByTestId('btn-overlay-clock'));
+      await user.click(await screen.findByTestId('btn-set-clock'));
+
+      await expectNameSheetWithReason();
+      await waitFor(() => expect(screen.queryByTestId('sheet-clock-edit')).not.toBeInTheDocument());
+    });
+
+    it('turns a refused start or pause into the name sheet', async () => {
+      mockPlayer.works = true;
+      const runClock = vi.fn().mockRejectedValue(signInRanOut());
+      mockScoreboardData.mockReturnValue(liveBoard({ runClock }));
+      await renderPage({ ...TCHS_SWITCHES, ...PLAYING });
+      const user = userEvent.setup();
+
+      await user.click(await screen.findByTestId('btn-overlay-clock'));
+      await user.click(await screen.findByTestId('btn-clock-toggle'));
+
+      await expectNameSheetWithReason();
+      expect(runClock).toHaveBeenCalledWith('pause');
+    });
+
+    it('turns a refused score into the name sheet', async () => {
+      const updateScore = vi.fn().mockRejectedValue(signInRanOut());
+      mockScoreboardData.mockReturnValue(liveBoard({ updateScore }));
+      await renderPage(TCHS_SWITCHES);
+      const user = userEvent.setup();
+
+      const cards = await screen.findAllByTestId('score-card-button');
+      await user.click(cards[0]!);
+      await waitFor(() => expect(document.getElementById('score-edit-title')).toBeInTheDocument());
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      await expectNameSheetWithReason();
+      expect(updateScore).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves any other failure with the control that was saving', async () => {
+      const setPeriod = vi.fn().mockRejectedValue(new ApiError(403, 'FORBIDDEN', 'Buy a ticket for this game to take part.'));
+      mockScoreboardData.mockReturnValue(liveBoard({ setPeriod }));
+      await renderPage(TCHS_SWITCHES);
+      const user = userEvent.setup();
+
+      await user.click(await screen.findByTestId('btn-panel-change-half'));
+      await user.click(await screen.findByTestId('btn-half-2'));
+
+      expect(await screen.findByTestId('error-half')).toHaveTextContent('Buy a ticket for this game to take part.');
+      expect(screen.queryByText('Add your name')).not.toBeInTheDocument();
+      expect(dropToken).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('A name-only guest on a page that asks for an email', () => {
+    const autoRegisterCalls = () =>
+      (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) => String(url).includes('/viewer/auto-register'));
+
+    beforeEach(() => {
+      mockUnlock.mockReset();
+      mockViewerIdentity.mockReturnValue(lockedViewer());
+      mockGameChat.mockReturnValue(quietChat());
+    });
+
+    it('is not signed in by the page: they are offered the sign-up form', async () => {
+      // What a guest who joined with a name on another page left on this device.
+      mockGlobalAuth.mockReturnValue({
+        ...signedOut(),
+        isAuthenticated: true,
+        viewerIdentityId: 'v-guest',
+        viewerEmail: 'anon-6f1c2d3e@guest.fieldview.live',
+        viewerName: 'Pat',
+        viewerFirstName: 'Pat',
+      });
+      await renderPage({ allowAnonymousChat: false });
+
+      expect(await screen.findByTestId('btn-open-viewer-auth')).toBeInTheDocument();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(autoRegisterCalls()).toHaveLength(0);
+      expect(mockUnlock).not.toHaveBeenCalled();
+    });
+
+    it('still signs in, by themselves, someone who registered an email before', async () => {
+      mockGlobalAuth.mockReturnValue({
+        ...signedOut(),
+        isAuthenticated: true,
+        viewerIdentityId: 'v-1',
+        viewerEmail: 'jane@example.com',
+        viewerName: 'Jane Doe',
+        viewerFirstName: 'Jane',
+        viewerLastName: 'Doe',
+      });
+      mockUnlock.mockResolvedValue({ viewerId: 'v-1', viewerToken: 'jwt-token' });
+      await renderPage({ allowAnonymousChat: false }, (url) =>
+        url.includes('/viewer/auto-register')
+          ? {
+              ok: true,
+              json: () =>
+                Promise.resolve({
+                  isNewRegistration: false,
+                  registration: { viewerIdentity: { email: 'jane@example.com', firstName: 'Jane', lastName: 'Doe' } },
+                }),
+            }
+          : undefined,
+      );
+
+      await waitFor(() =>
+        expect(mockUnlock).toHaveBeenCalledWith({ email: 'jane@example.com', firstName: 'Jane', lastName: 'Doe' }),
+      );
+      expect(autoRegisterCalls()).toHaveLength(1);
+    });
+  });
+
+  describe('A chat message the server refuses because the sign-in ran out', () => {
+    afterEach(() => {
+      mockViewerIdentity.mockReturnValue(lockedViewer());
+    });
+
+    it('is given back in the message field, with the reason, once the viewer is signed in again', async () => {
+      const session = { signedIn: true };
+      const dropToken = vi.fn(() => {
+        session.signedIn = false;
+      });
+      mockViewerIdentity.mockImplementation(() =>
+        session.signedIn ? signedInViewer({ dropToken }) : { ...lockedViewer(), dropToken },
+      );
+      const sendMessage = vi.fn().mockRejectedValue(signInRanOut());
+      mockGameChat.mockReturnValue({ ...quietChat(), isConnected: true, sendMessage });
+      mockGlobalAuth.mockReturnValue(signedOut());
+      const page = await renderPage();
+      const user = userEvent.setup();
+
+      await user.type(await screen.findByTestId('input-chat-message'), 'Great save!');
+      await user.click(screen.getByTestId('btn-send-message'));
+
+      // The server no longer knows the sign-in: the page forgets it and the chat leaves the screen.
+      await waitFor(() => expect(dropToken).toHaveBeenCalledTimes(1));
+      expect(sendMessage).toHaveBeenCalledWith('Great save!');
+      await waitFor(() => expect(screen.queryByTestId('input-chat-message')).not.toBeInTheDocument());
+
+      // Signed in again (by the page itself, or through the sign-up form).
+      session.signedIn = true;
+      const { DirectStreamPageBase } = await import('../DirectStreamPageBase');
+      page.rerender(
+        <DirectStreamPageBase
+          config={{
+            slug: 'test-stream',
+            title: 'Fallback Title',
+            bootstrapUrl: 'http://localhost:4301/api/public/direct/test-stream/bootstrap',
+          }}
+        />,
+      );
+
+      expect(await screen.findByTestId('input-chat-message')).toHaveValue('Great save!');
+      expect(screen.getByTestId('error-chat-send')).toHaveTextContent(
+        'You were signed out, so this message was not sent. Send it again.',
+      );
     });
   });
 

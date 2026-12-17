@@ -359,12 +359,14 @@ model GameChatMessage {
   // 🆕 Direct stream reference for chat preservation
   directStreamId String? @db.Uuid
   // The game page this message was sent on. NULL = the team page's own chat.
+  // Cleared (not cascaded) when the game page goes, so deleting a team page keeps its chat;
+  // deleting one game page removes that game's chat first (DirectStreamEventRepository.hardDelete).
   directStreamEventId String? @db.Uuid
 
   game              Game               @relation(fields: [gameId], references: [id], onDelete: Cascade)
   viewer            ViewerIdentity     @relation(fields: [viewerId], references: [id], onDelete: Cascade)
   directStream      DirectStream?      @relation(fields: [directStreamId], references: [id], onDelete: SetNull)
-  directStreamEvent DirectStreamEvent? @relation(fields: [directStreamEventId], references: [id], onDelete: Cascade)
+  directStreamEvent DirectStreamEvent? @relation(fields: [directStreamEventId], references: [id], onDelete: SetNull)
   gameEvent         GameEvent?
 
   @@index([gameId])

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { forgetGuestName, savedGuestName, saveGuestName } from '../guest-name';
+import { forgetGuestName, guestEmail, isGuestEmail, savedGuestName, saveGuestName } from '../guest-name';
 
 describe('guest-name', () => {
   beforeEach(() => {
@@ -48,5 +48,16 @@ describe('guest-name', () => {
   it('ignores an empty name', () => {
     saveGuestName('tchs', '   ');
     expect(savedGuestName('tchs')).toBeNull();
+  });
+
+  it('knows the made-up address of a name-only guest from a real one', () => {
+    expect(guestEmail('6f1c2d3e')).toBe('anon-6f1c2d3e@guest.fieldview.live');
+    expect(isGuestEmail(guestEmail('6f1c2d3e'))).toBe(true);
+    expect(isGuestEmail('ANON-6F1C@Guest.FieldView.Live')).toBe(true);
+    expect(isGuestEmail('pat@example.com')).toBe(false);
+    expect(isGuestEmail('guest.fieldview.live@example.com')).toBe(false);
+    expect(isGuestEmail('')).toBe(false);
+    expect(isGuestEmail(null)).toBe(false);
+    expect(isGuestEmail(undefined)).toBe(false);
   });
 });

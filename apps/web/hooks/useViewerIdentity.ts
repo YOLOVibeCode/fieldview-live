@@ -18,7 +18,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { apiRequest } from '@/lib/api-client';
-import { getUserFriendlyMessage } from '@/lib/error-messages';
+import { getParticipationMessage } from '@/lib/error-messages';
 import { isViewerTokenExpired, viewerTokenGameId, viewerTokenLapseAt } from '@/lib/viewer-token';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4301';
@@ -233,7 +233,8 @@ export function useViewerIdentity({ gameId, slug }: UseViewerIdentityProps) {
       // Return the values for immediate use
       return { viewerId: viewerIdFromApi || null, viewerToken };
     } catch (err) {
-      const message = getUserFriendlyMessage(err);
+      // The server says why it refused ("That name is kept for the coach. Pick another one.").
+      const message = getParticipationMessage(err);
       setError(message);
       console.error('Unlock error:', err);
       // Re-throw to let the form handle it

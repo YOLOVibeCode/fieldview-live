@@ -32,7 +32,17 @@ export interface ChatInputProps {
   autoFocus?: boolean;
   className?: string;
   onReportClick?: () => void;
+  /**
+   * A message the server refused because the sign-in had run out. The chat leaves the
+   * screen while the page signs the viewer in again, so the page keeps the text and
+   * hands it to the new field, which starts with it and says why it was not sent.
+   */
+  unsentMessage?: string | null;
+  /** Called once the field has taken the unsent message, so the page can let go of it. */
+  onUnsentMessageShown?: () => void;
 }
+
+const SIGNED_OUT_NOTE = 'You were signed out, so this message was not sent. Send it again.';
 
 /**
  * ChatInput Component
@@ -48,10 +58,20 @@ export function ChatInput({
   autoFocus = false,
   className,
   onReportClick,
+  unsentMessage,
+  onUnsentMessageShown,
 }: ChatInputProps) {
-  const [message, setMessage] = useState('');
-  const [sendError, setSendError] = useState<string | null>(null);
+  const [message, setMessage] = useState(unsentMessage ?? '');
+  const [sendError, setSendError] = useState<string | null>(unsentMessage ? SIGNED_OUT_NOTE : null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // The field took the unsent message when it appeared; tell the page once.
+  const tookUnsentMessage = useRef(!!unsentMessage);
+  useEffect(() => {
+    if (!tookUnsentMessage.current) return;
+    tookUnsentMessage.current = false;
+    onUnsentMessageShown?.();
+  }, [onUnsentMessageShown]);
   
   useEffect(() => {
     if (autoFocus && inputRef.current) {

@@ -60,6 +60,9 @@ export interface ChatProps {
   reporting?: ChatReportingConfig;
   /** Hide scoring/period event cards (shown in the Plays tab instead) */
   hideScoringEvents?: boolean;
+  /** A message refused because the sign-in ran out, handed back to the message field (see ChatInput). */
+  unsentMessage?: string | null;
+  onUnsentMessageShown?: () => void;
 }
 
 /**
@@ -81,6 +84,8 @@ export function Chat({
   'data-testid': dataTestId,
   reporting,
   hideScoringEvents = false,
+  unsentMessage,
+  onUnsentMessageShown,
 }: ChatProps) {
   const [reportOpen, setReportOpen] = useState(false);
   return (
@@ -137,6 +142,8 @@ export function Chat({
           disabled={disabled}
           isLoading={isLoading}
           onReportClick={reporting ? () => setReportOpen(true) : undefined}
+          unsentMessage={unsentMessage}
+          onUnsentMessageShown={onUnsentMessageShown}
         />
       </div>
       {reporting && (

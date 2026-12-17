@@ -28,6 +28,20 @@ export function saveGuestName(slug: string | null | undefined, name: string): vo
   }
 }
 
+/**
+ * A name-only guest has no email: the server stores them under a made-up address.
+ * It marks the saved sign-in as a guest's, which is not carried to pages that ask for an email.
+ */
+const GUEST_EMAIL_DOMAIN = '@guest.fieldview.live';
+
+export function guestEmail(sessionId: string): string {
+  return `anon-${sessionId}${GUEST_EMAIL_DOMAIN}`;
+}
+
+export function isGuestEmail(email: string | null | undefined): boolean {
+  return !!email && email.trim().toLowerCase().endsWith(GUEST_EMAIL_DOMAIN);
+}
+
 /** Forgets a saved name the server refused, so the page asks again instead of retrying it. */
 export function forgetGuestName(slug: string | null | undefined): void {
   try {

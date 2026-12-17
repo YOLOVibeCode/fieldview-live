@@ -37,7 +37,8 @@ import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { apiRequest } from '@/lib/api-client';
 import { errorStatus, getParticipationMessage } from '@/lib/error-messages';
-import { forgetGuestName, savedGuestName, saveGuestName } from '@/lib/guest-name';
+import { forgetGuestName, guestEmail, isGuestEmail, savedGuestName, saveGuestName } from '@/lib/guest-name';
+import { scorekeepingAccess } from '@/lib/scorekeeping-access';
 import type { ChatMessage } from '@/hooks/useGameChat';
 import { hashSlugSync } from '@/lib/hashSlug';
 import { ErrorBanner } from '@/components/v2/ErrorBanner';
@@ -231,6 +232,9 @@ interface DirectStreamPageBaseProps {
   children?: ReactNode;
 }
 
+/** Shown in the sheet a fan is saving from when their sign-in ran out and the page renews it. */
+const SIGN_IN_RENEWED = 'Your sign-in had run out, so that was not saved. Save it again.';
+
 export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseProps) {
   const playerRef = useRef<MediaPlayerInstance>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -254,8 +258,10 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
   const [isEditingGuestName, setIsEditingGuestName] = useState(false);
   const [showGuestNamePrompt, setShowGuestNamePrompt] = useState(false);
   const [guestNameError, setGuestNameError] = useState<string | null>(null);
-  // Why the sign-up sheet is open: it words its title for chat or for the scoreboard.
-  const [joinReason, setJoinReason] = useState<'chat' | 'score'>('chat');
+  // Why the sign-up sheet is open: it words itself for chat, the score, or the clock and the half.
+  const [joinReason, setJoinReason] = useState<'chat' | 'score' | 'clock'>('chat');
+  // The server's own sentence when a refused change opened the sheet ("Your sign-in expired. ...").
+  const [joinNotice, setJoinNotice] = useState<string | null>(null);
 
   // Fullscreen hook (v2)
   const { isFullscreen } = useFullscreen(containerRef.current);
@@ -535,6 +541,10 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
   }, [adminJwt, bootstrap?.slug, bootstrap?.paywallEnabled, bootstrap?.streamLocked, unlockStreamAfterPurchase]);
 
   // Auto-register if globally authenticated and no paywall
+  const savedSignInIsGuest = isGuestEmail(globalAuth.viewerEmail);
+  /** Whether the effect below signs this fan in by itself whenever they are signed out. */
+  const pageSignsFanIn =
+    !!bootstrap && globalAuth.isAuthenticated && !bootstrap.paywallEnabled && !globalAuth.isLoading && !savedSignInIsGuest;
   useEffect(() => {
     // Skip if:
     // - Not bootstrapped yet
@@ -542,12 +552,15 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
     // - Already unlocked locally
     // - Paywall is enabled
     // - Still loading global auth
+    // - The saved sign-in is a name-only guest's: a guest stays a guest. Where the coach
+    //   allows it they join by name again (below); elsewhere they are asked for an email.
     if (
       !bootstrap ||
       !globalAuth.isAuthenticated ||
       viewer.isUnlocked ||
       bootstrap.paywallEnabled ||
-      globalAuth.isLoading
+      globalAuth.isLoading ||
+      savedSignInIsGuest
     ) {
       return;
     }
@@ -609,7 +622,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
     };
 
     void autoRegister();
-  }, [bootstrap, globalAuth.isAuthenticated, globalAuth.viewerIdentityId, globalAuth.isLoading, viewer.isUnlocked, API_URL]);
+  }, [bootstrap, globalAuth.isAuthenticated, globalAuth.viewerIdentityId, globalAuth.isLoading, savedSignInIsGuest, viewer.isUnlocked, API_URL]);
 
   // One sign-up after paying: the ticket signs the buyer in under the name from checkout,
   // so a paid parent can chat and keep score without filling in a second form.
@@ -682,7 +695,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
       viewerId: data.viewer.id,
       displayName: data.viewer.displayName,
       gameId: data.gameId,
-      email: `anon-${sessionId}@guest.fieldview.live`,
+      email: guestEmail(sessionId),
     });
     setGuestDisplayName(data.viewer.displayName);
     setGuestNameError(null);
@@ -729,7 +742,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
       const saved = localStorage.getItem('fieldview_viewer_identity');
       if (saved) {
         const identity = JSON.parse(saved);
-        return identity.email?.endsWith('@guest.fieldview.live') ?? false;
+        return isGuestEmail(identity.email);
       }
     } catch { /* ignore */ }
     return false;
@@ -762,6 +775,7 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
 
   // The sign-up sheet's submit: just a name when the coach allows it, else name and email.
   const handleJoinSubmit = async (email: string, name: string) => {
+    setJoinNotice(null);
     if (!allowNameOnly) {
       await handleViewerRegister(email, name);
       return;
@@ -828,14 +842,21 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
   const chatV2 = useChatV2Adapter(chat, viewer.token || undefined);
 
   // Sending: when the server no longer knows the sign-in (401), forget it so the page
-  // signs the viewer in again or shows the name field. ChatInput shows the reason and keeps the text.
+  // signs the viewer in again or shows the name field. The chat leaves the screen while
+  // that happens, so the text is kept here and handed to the message field when the chat
+  // is back. For any other failure ChatInput itself keeps the text and shows the reason.
   const dropViewerToken = viewer.dropToken;
   const sendChatMessage = chat.sendMessage;
+  const [unsentChat, setUnsentChat] = useState<string | null>(null);
+  const clearUnsentChat = useCallback(() => setUnsentChat(null), []);
   const sendChat = useCallback(async (text: string): Promise<void> => {
     try {
       await sendChatMessage(text);
     } catch (err) {
-      if (errorStatus(err) === 401) dropViewerToken();
+      if (errorStatus(err) === 401) {
+        setUnsentChat(text);
+        dropViewerToken();
+      }
       throw err;
     }
   }, [sendChatMessage, dropViewerToken]);
@@ -930,39 +951,90 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
     };
   }, [reporting, chatV2.messages, viewer.viewerId]);
 
-  // The coach lets fans keep score, but this viewer has not said who they are (and the
-  // coach has not opened scoring to unnamed guests): the board still takes the tap, and
-  // the first one asks for a name instead of leaving them with no way in.
-  const scoreNeedsName =
-    !adminJwt &&
-    !viewer.isUnlocked &&
-    !!bootstrap?.allowViewerScoreEdit &&
-    !bootstrap?.allowViewerReporting &&
-    !bootstrap?.allowAnonymousScoreEdit;
+  // The coach lets fans keep score, but this viewer has not said who they are: the board
+  // still takes the tap, and the tap asks for a name instead of leaving them with no way
+  // in. The score is asked for only where the coach has not opened it to unnamed guests;
+  // the clock and the half always are, because the server takes those only from someone
+  // signed in (see scorekeepingAccess).
+  const {
+    editable: scoreboardEditable,
+    scoreNeedsName,
+    clockNeedsName,
+  } = scorekeepingAccess({
+    isCoach: !!adminJwt,
+    signedIn: !!viewer.isUnlocked,
+    allowViewerScoreEdit: bootstrap?.allowViewerScoreEdit,
+    allowAnonymousScoreEdit: bootstrap?.allowAnonymousScoreEdit,
+    allowViewerReporting: bootstrap?.allowViewerReporting,
+  });
 
-  const scoreboardEditable =
-    !!adminJwt ||
-    scoreNeedsName ||
-    (!bootstrap?.allowViewerReporting &&
-      (!!viewer.isUnlocked ||
-        (!!bootstrap?.allowAnonymousScoreEdit && !!bootstrap?.allowViewerScoreEdit)));
-
-  /** Opens the sign-up sheet: just a name when the coach allows that, else name and email. */
-  const askForName = useCallback((reason: 'chat' | 'score') => {
+  /**
+   * Opens the sign-up sheet: just a name when the coach allows that, else name and email.
+   * `notice` is the server's sentence when a refused change sent the viewer here.
+   */
+  const askForName = useCallback((reason: 'chat' | 'score' | 'clock', notice?: string) => {
     setJoinReason(reason);
+    setJoinNotice(notice ?? null);
     setGuestNameError(null);
     setShowViewerAuthModal(true);
   }, []);
 
+  // The page signs a fan it knows back in by itself. Once it has, a name sheet that opened
+  // because the server refused a change has nothing left to ask.
+  const viewerSignedIn = viewer.isUnlocked;
+  useEffect(() => {
+    if (!joinNotice || !viewerSignedIn) return;
+    setShowViewerAuthModal(false);
+    setJoinNotice(null);
+  }, [joinNotice, viewerSignedIn]);
+
   const scoreHistory = useScoreboardChanges(bootstrap?.slug ?? null);
+  const refreshScoreHistory = scoreHistory.refresh;
+
+  /**
+   * Makes a scoreboard change. When the server refuses it for want of a sign-in (there is
+   * none, or it has run out), the old sign-in is forgotten and the viewer is asked for a
+   * name, instead of being left with a message and no field. It resolves in that case, so
+   * the control that was saving closes and the name sheet takes its place; any other
+   * failure goes back to that control to show.
+   */
+  const changeScoreboard = async (reason: 'score' | 'clock', change: () => Promise<void>): Promise<void> => {
+    try {
+      await change();
+    } catch (err) {
+      // The coach's sign-in is the admin panel's, not a name: leave their failures alone.
+      if (adminJwt || errorStatus(err) !== 401) throw err;
+      const hadSignIn = Boolean(viewer.token);
+      dropViewerToken();
+      // A fan the page knows by email is signed back in by the page itself. Keep them in the
+      // sheet they are in and let them save again, instead of asking for what we have.
+      if (hadSignIn && pageSignsFanIn) throw new Error(SIGN_IN_RENEWED);
+      askForName(reason, err instanceof Error ? err.message : undefined);
+    }
+  };
+
   const commitScore = async (team: 'home' | 'away', score: number) => {
     if (scoreNeedsName) {
       askForName('score');
       return;
     }
-    await scoreboardData.updateScore(team, score);
-    await scoreHistory.refresh();
+    await changeScoreboard('score', async () => {
+      await scoreboardData.updateScore(team, score);
+      await refreshScoreHistory();
+    });
   };
+  const saveClock = (seconds: number) =>
+    changeScoreboard('clock', async () => {
+      await scoreboardData.setClock(seconds);
+      await refreshScoreHistory();
+    });
+  const toggleClock = () =>
+    changeScoreboard('clock', () => scoreboardData.runClock(scoreboardData.clockRunning ? 'pause' : 'start'));
+  const savePeriod = (period: number) =>
+    changeScoreboard('clock', async () => {
+      await scoreboardData.setPeriod(period);
+      await refreshScoreHistory();
+    });
   /** Asked by every score control when tapped: a viewer with no name is asked for one first. */
   const beforeScoreEdit = useMemo(
     () =>
@@ -974,8 +1046,25 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
         : null,
     [scoreNeedsName, askForName],
   );
-  const openClockSheet = () => (scoreNeedsName ? askForName('score') : setClockSheetOpen(true));
-  const openHalfSheet = () => (scoreNeedsName ? askForName('score') : setHalfSheetOpen(true));
+  const openClockSheet = () => (clockNeedsName ? askForName('clock') : setClockSheetOpen(true));
+  const openHalfSheet = () => (clockNeedsName ? askForName('clock') : setHalfSheetOpen(true));
+
+  // The sign-up sheet's wording, for both places it is drawn.
+  const keepingScore = joinReason !== 'chat';
+  const joinSheet = {
+    title: keepingScore ? 'Add your name' : 'Join the Chat',
+    description: keepingScore
+      ? allowNameOnly
+        ? 'The coach lets fans keep score. Your name shows next to the changes you make.'
+        : joinReason === 'clock'
+          ? 'The coach lets fans keep score. Register your name and email to change the clock or the half.'
+          : 'The coach lets fans keep score. Register your name and email to change the score.'
+      : allowNameOnly
+        ? 'Type the name to show next to your messages.'
+        : 'Register your email to start chatting',
+    submitLabel: keepingScore ? 'Save my name' : undefined,
+    error: joinNotice ?? (allowNameOnly ? guestNameError : viewer.error),
+  };
 
   // Live viewer count
   const viewerCount = useViewerCount({
@@ -1334,6 +1423,8 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                 className="h-full"
                 data-testid="chat-portrait"
                 reporting={reporting}
+                unsentMessage={unsentChat}
+                onUnsentMessageShown={clearUnsentChat}
                 hideScoringEvents={!!bootstrap?.allowViewerReporting && !!bootstrap?.scoreboardEnabled}
               />
             ) : (
@@ -1425,20 +1516,14 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
           isOpen={clockSheetOpen}
           currentTime={scoreboardData.time}
           clockRunning={scoreboardData.clockRunning}
-          onToggleRunning={() => scoreboardData.runClock(scoreboardData.clockRunning ? 'pause' : 'start')}
-          onSave={async (seconds) => {
-            await scoreboardData.setClock(seconds);
-            await scoreHistory.refresh();
-          }}
+          onToggleRunning={toggleClock}
+          onSave={saveClock}
           onClose={() => setClockSheetOpen(false)}
         />
         <HalfEditSheet
           isOpen={halfSheetOpen}
           sportId={scoreboardData.sportId ?? bootstrap?.sport ?? 'soccer'}
-          onSave={async (period) => {
-            await scoreboardData.setPeriod(period);
-            await scoreHistory.refresh();
-          }}
+          onSave={savePeriod}
           onClose={() => setHalfSheetOpen(false)}
         />
         {reporting && (
@@ -1459,19 +1544,11 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
           onClose={() => setShowViewerAuthModal(false)}
           onRegister={handleJoinSubmit}
           isLoading={viewer.isLoading}
-          error={allowNameOnly ? guestNameError : viewer.error}
+          error={joinSheet.error}
           nameOnly={allowNameOnly}
-          title={joinReason === 'score' ? 'Add your name' : 'Join the Chat'}
-          description={
-            joinReason === 'score'
-              ? allowNameOnly
-                ? 'The coach lets fans keep score. Your name shows next to the changes you make.'
-                : 'The coach lets fans keep score. Register your name and email to change the score.'
-              : allowNameOnly
-                ? 'Type the name to show next to your messages.'
-                : 'Register your email to start chatting'
-          }
-          submitLabel={joinReason === 'score' ? 'Save my name' : undefined}
+          title={joinSheet.title}
+          description={joinSheet.description}
+          submitLabel={joinSheet.submitLabel}
           defaultEmail={globalAuth.viewerEmail || ''}
           defaultName={allowNameOnly ? savedGuestName(pageSlug) || '' : globalAuth.viewerName || ''}
         />
@@ -2277,6 +2354,8 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                         className="h-full"
                         data-testid="chat-panel-v2"
                         reporting={reporting}
+                        unsentMessage={unsentChat}
+                        onUnsentMessageShown={clearUnsentChat}
                       />
                     ) : (
                       <div className="flex-1 flex flex-col">
@@ -2459,6 +2538,8 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
                           className="h-full"
                           data-testid="chat-panel-v2"
                           reporting={reporting}
+                          unsentMessage={unsentChat}
+                          onUnsentMessageShown={clearUnsentChat}
                         />
                       ) : (
                         <div className="flex-1 flex flex-col">
@@ -2542,20 +2623,14 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
           isOpen={clockSheetOpen}
           currentTime={scoreboardData.time}
           clockRunning={scoreboardData.clockRunning}
-          onToggleRunning={() => scoreboardData.runClock(scoreboardData.clockRunning ? 'pause' : 'start')}
-          onSave={async (seconds) => {
-            await scoreboardData.setClock(seconds);
-            await scoreHistory.refresh();
-          }}
+          onToggleRunning={toggleClock}
+          onSave={saveClock}
           onClose={() => setClockSheetOpen(false)}
         />
         <HalfEditSheet
           isOpen={halfSheetOpen}
           sportId={scoreboardData.sportId ?? bootstrap?.sport ?? 'soccer'}
-          onSave={async (period) => {
-            await scoreboardData.setPeriod(period);
-            await scoreHistory.refresh();
-          }}
+          onSave={savePeriod}
           onClose={() => setHalfSheetOpen(false)}
         />
         {reporting && (
@@ -2575,19 +2650,11 @@ export function DirectStreamPageBase({ config, children }: DirectStreamPageBaseP
           onClose={() => setShowViewerAuthModal(false)}
           onRegister={handleJoinSubmit}
           isLoading={viewer.isLoading}
-          error={allowNameOnly ? guestNameError : viewer.error}
+          error={joinSheet.error}
           nameOnly={allowNameOnly}
-          title={joinReason === 'score' ? 'Add your name' : 'Join the Chat'}
-          description={
-            joinReason === 'score'
-              ? allowNameOnly
-                ? 'The coach lets fans keep score. Your name shows next to the changes you make.'
-                : 'The coach lets fans keep score. Register your name and email to change the score.'
-              : allowNameOnly
-                ? 'Type the name to show next to your messages.'
-                : 'Register your email to start chatting'
-          }
-          submitLabel={joinReason === 'score' ? 'Save my name' : undefined}
+          title={joinSheet.title}
+          description={joinSheet.description}
+          submitLabel={joinSheet.submitLabel}
           defaultEmail={globalAuth.viewerEmail || ''}
           defaultName={allowNameOnly ? savedGuestName(pageSlug) || '' : globalAuth.viewerName || ''}
         />

@@ -33,6 +33,20 @@ describe('viewer-token', () => {
     expect(isViewerTokenExpired(jwt, expiresAt + 1)).toBe(true);
   });
 
+  it('uses a very short sign-in for half its life, never treating a new one as run out', () => {
+    // Shorter than the minute's margin: dropped on receipt, the page would sign in again
+    // at once, get the same length of life, drop it again, and never stop.
+    const short = token({ viewerId: 'v-1', gameId: 'game-real', iat: issued, exp: issued + 25 });
+    const receivedAt = 5_000_000_000_000; // a device clock that is far off
+
+    expect(viewerTokenLapseAt(short, receivedAt)).toBe(receivedAt + 12_500);
+    expect(isViewerTokenExpired(short, receivedAt, receivedAt)).toBe(false);
+    expect(isViewerTokenExpired(short, receivedAt + 12_499, receivedAt)).toBe(false);
+    expect(isViewerTokenExpired(short, receivedAt + 12_500, receivedAt)).toBe(true);
+    // Without a receipt time the same half-life margin is taken off the token's own expiry.
+    expect(viewerTokenLapseAt(short)).toBe((issued + 25) * 1000 - 12_500);
+  });
+
   it('never calls a token it cannot read run out (the server decides)', () => {
     expect(isViewerTokenExpired('saved-token')).toBe(false);
     expect(isViewerTokenExpired(null)).toBe(false);

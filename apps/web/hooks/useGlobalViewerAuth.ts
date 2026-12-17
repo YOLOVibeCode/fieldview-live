@@ -111,16 +111,19 @@ export function useGlobalViewerAuth(): UseGlobalViewerAuthReturn {
 
     if (typeof window !== 'undefined') {
       try {
-        // Preserve existing per-stream fields (viewerToken, gameId) if they exist
+        // Preserve existing per-stream fields (the sign-in useViewerIdentity saved) if they exist.
+        // tokenReceivedAt goes with the token: the sign-in's life is counted from it, so a
+        // phone whose clock is wrong is not signed out on the next page load.
         let existingPerStreamFields: Record<string, unknown> = {};
         try {
           const existing = localStorage.getItem(STORAGE_KEY);
           if (existing) {
-            const parsed = JSON.parse(existing);
+            const parsed = JSON.parse(existing) as Record<string, unknown>;
             existingPerStreamFields = {
               viewerToken: parsed.viewerToken,
               gameId: parsed.gameId,
               viewerId: parsed.viewerId,
+              tokenReceivedAt: parsed.tokenReceivedAt,
             };
           }
         } catch {

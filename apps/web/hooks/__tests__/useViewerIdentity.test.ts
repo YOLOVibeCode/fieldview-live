@@ -218,8 +218,49 @@ describe('useViewerIdentity', () => {
         }
       });
 
-      expect(result.current.error).toBe('The requested resource was not found.');
+      // The server's own sentence: it says what the viewer can do about it.
+      expect(result.current.error).toBe('Stream not found');
       expect(result.current.isUnlocked).toBe(false);
+    });
+
+    it('says why a name was refused, in the server\'s words', async () => {
+      global.fetch = vi.fn().mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        json: async () => ({
+          error: {
+            code: 'BAD_REQUEST',
+            message: 'That name is kept for the coach. Pick another one.',
+            details: { reason: 'name_reserved' },
+          },
+        }),
+      }) as any;
+
+      const { result } = renderHook(() => useViewerIdentity({ gameId: 'game-1', slug: 'test' }));
+
+      await act(async () => {
+        await result.current.unlock({ email: 'fan@example.com', firstName: 'Coach', lastName: '' }).catch(() => {});
+      });
+
+      expect(result.current.error).toBe('That name is kept for the coach. Pick another one.');
+      expect(result.current.isUnlocked).toBe(false);
+      expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    });
+
+    it('keeps the general wording when the server has nothing useful to say', async () => {
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 400,
+        json: async () => ({ error: { code: 'BAD_REQUEST', message: 'Validation failed' } }),
+      }) as any;
+
+      const { result } = renderHook(() => useViewerIdentity({ gameId: 'game-1', slug: 'test' }));
+
+      await act(async () => {
+        await result.current.unlock({ email: 'fan@example.com', firstName: 'Pat', lastName: '' }).catch(() => {});
+      });
+
+      expect(result.current.error).toBe('Something was wrong with the request. Please check your input.');
     });
   });
 
