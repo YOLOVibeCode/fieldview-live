@@ -182,8 +182,9 @@ router.post(
         res.json({ message: 'Verification email sent. Please check your inbox.' });
       } catch (error: any) {
         logger.error({ error, slug: req.params.slug }, 'Failed to resend verification');
-        if (error.message.includes('not found')) {
-          throw new NotFoundError('Viewer not found. Please register first.');
+        // Through `next`: thrown from here, in a detached handler, it would reach nobody.
+        if (error instanceof Error && error.message.includes('not found')) {
+          return next(new NotFoundError('Viewer not found. Please register first.'));
         }
         next(error);
       }
