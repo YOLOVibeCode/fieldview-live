@@ -37,7 +37,6 @@ export function generateMetadata(): Metadata {
     twitter: { card: 'summary' },
     // Only production is open to search engines; UAT, dev and local are not.
     ...(env === 'production' ? {} : { robots: { index: false, follow: false } }),
-    manifest: '/manifest.json',
     appleWebApp: {
       capable: true,
       statusBarStyle: 'default',
