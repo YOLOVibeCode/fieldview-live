@@ -87,9 +87,11 @@ export interface IMessageTransport {
    * 
    * @param gameId - Unique game identifier
    * @param viewerToken - JWT token for viewer authentication
+   * @param pageSlug - The page being watched (`team` or `team/game`). Each page has its
+   *   own chat; without it the server uses the page the viewer signed in on.
    * @throws Error if connection fails or token is invalid
    */
-  connect(gameId: string, viewerToken: string): Promise<void>;
+  connect(gameId: string, viewerToken: string, pageSlug?: string | null): Promise<void>;
   
   /**
    * Disconnect from chat

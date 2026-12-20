@@ -143,4 +143,28 @@ describe('ViewerAuthModal', () => {
     expect(links.querySelector('[data-testid="link-terms"]')).toHaveAttribute('href', '/terms');
     expect(links.querySelector('[data-testid="link-privacy"]')).toHaveAttribute('href', '/privacy');
   });
+
+  describe('when the coach lets people join with just a name', () => {
+    it('asks for a name only and hands it over with no email', async () => {
+      render(<ViewerAuthModal {...defaultProps} nameOnly title="Add your name" submitLabel="Save my name" />);
+
+      expect(screen.getByText('Add your name')).toBeInTheDocument();
+      expect(screen.queryByTestId('input-email')).not.toBeInTheDocument();
+      expect(screen.queryByText(/verify your email/i)).not.toBeInTheDocument();
+
+      fireEvent.change(screen.getByTestId('input-name'), { target: { value: '  Pat  ' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save my name' }));
+
+      await waitFor(() => expect(defaultProps.onRegister).toHaveBeenCalledWith('', 'Pat'));
+    });
+
+    it('still needs a name', async () => {
+      render(<ViewerAuthModal {...defaultProps} nameOnly />);
+
+      fireEvent.click(screen.getByTestId('btn-submit-viewer-register'));
+
+      expect(await screen.findByTestId('error-name')).toBeInTheDocument();
+      expect(defaultProps.onRegister).not.toHaveBeenCalled();
+    });
+  });
 });

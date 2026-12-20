@@ -128,7 +128,8 @@ router.delete(
             where: { slug },
           });
 
-          // Chat messages are preserved via SetNull on directStreamId
+          // Chat messages are preserved via SetNull on directStreamId, and its game
+          // pages' chat via SetNull on directStreamEventId
           // Purchases are preserved via SetNull on directStreamId
 
           logger.warn(

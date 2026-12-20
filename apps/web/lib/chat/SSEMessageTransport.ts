@@ -46,8 +46,8 @@ import type {
 } from './IMessageTransport';
 import type { GameEventPayload } from '@fieldview/data-model';
 import { apiRequest } from '@/lib/api-client';
-import { ACCESS_TOKEN_HEADER, accessTokenForViewerToken } from '@/lib/paywall-access';
-import { getUserFriendlyMessage } from '@/lib/error-messages';
+import { ACCESS_TOKEN_HEADER, accessTokenForSlug, accessTokenForViewerToken } from '@/lib/paywall-access';
+import { errorStatus, getParticipationMessage } from '@/lib/error-messages';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4301';
 
@@ -58,6 +58,8 @@ export class SSEMessageTransport implements IMessageTransport {
   private eventSource: EventSource | null = null;
   private gameId: string | null = null;
   private viewerToken: string | null = null;
+  /** The page being watched (`team` or `team/game`): it picks the chat room. */
+  private pageSlug: string | null = null;
   
   // Handler sets for pub/sub pattern
   private messageHandlers = new Set<(msg: ChatMessageEvent) => void>();
@@ -70,18 +72,19 @@ export class SSEMessageTransport implements IMessageTransport {
   /**
    * Connect to chat via SSE stream
    */
-  async connect(gameId: string, viewerToken: string): Promise<void> {
+  async connect(gameId: string, viewerToken: string, pageSlug?: string | null): Promise<void> {
     // Clean up any existing connection
     this.disconnect();
     
     this.gameId = gameId;
     this.viewerToken = viewerToken;
+    this.pageSlug = pageSlug || null;
     
     // A paywalled game's chat needs the ticket too. EventSource can't send headers, so it goes in the query.
-    const access = accessTokenForViewerToken(viewerToken);
+    const access = this.accessToken();
     const url = `${API_URL}/api/public/games/${gameId}/chat/stream?token=${encodeURIComponent(viewerToken)}${
-      access ? `&access=${encodeURIComponent(access)}` : ''
-    }`;
+      this.pageSlug ? `&slug=${encodeURIComponent(this.pageSlug)}` : ''
+    }${access ? `&access=${encodeURIComponent(access)}` : ''}`;
     
     this.eventSource = new EventSource(url);
     
@@ -162,6 +165,14 @@ export class SSEMessageTransport implements IMessageTransport {
     
     this.gameId = null;
     this.viewerToken = null;
+    this.pageSlug = null;
+  }
+
+  /** The ticket for the page being watched, else for the page the viewer signed in on. */
+  private accessToken(): string | null {
+    return (
+      (this.pageSlug ? accessTokenForSlug(this.pageSlug) : null) ?? accessTokenForViewerToken(this.viewerToken)
+    );
   }
   
   /**
@@ -173,21 +184,23 @@ export class SSEMessageTransport implements IMessageTransport {
     }
     
     try {
+      const access = this.accessToken();
       return await apiRequest<ChatMessageEvent>(
-        `/api/public/games/${this.gameId}/chat/messages`,
+        `/api/public/games/${this.gameId}/chat/messages${
+          this.pageSlug ? `?slug=${encodeURIComponent(this.pageSlug)}` : ''
+        }`,
         {
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${this.viewerToken}`,
-            ...(accessTokenForViewerToken(this.viewerToken)
-              ? { [ACCESS_TOKEN_HEADER]: accessTokenForViewerToken(this.viewerToken) as string }
-              : {}),
+            ...(access ? { [ACCESS_TOKEN_HEADER]: access } : {}),
           },
           body: JSON.stringify({ message: text }),
         }
       );
     } catch (error) {
-      throw new Error(getUserFriendlyMessage(error));
+      // The reason the server gave, and its status, so the page can ask for a name again on 401.
+      throw Object.assign(new Error(getParticipationMessage(error)), { status: errorStatus(error) });
     }
   }
   

@@ -124,6 +124,38 @@ describe('useGlobalViewerAuth', () => {
       expect(parsed.registeredAt).toBeTruthy();
     });
 
+    it('keeps the sign-in it is saved next to, with the time this device received it', () => {
+      // useViewerIdentity writes the sign-in first; the page then saves who the viewer is.
+      // Dropping the receipt time would leave a phone whose clock is wrong signed out on
+      // every page load (lib/viewer-token counts the sign-in's life from that time).
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          email: 'test@example.com',
+          firstName: 'Jane',
+          lastName: '',
+          viewerToken: 'h.e.s',
+          gameId: 'game-1',
+          viewerId: 'viewer-123',
+          tokenReceivedAt: 1797475000000,
+        }),
+      );
+      const { result } = renderHook(() => useGlobalViewerAuth());
+
+      act(() => {
+        result.current.setViewerAuth({ viewerIdentityId: 'viewer-123', email: 'test@example.com', firstName: 'Jane' });
+      });
+
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toMatchObject({
+        viewerToken: 'h.e.s',
+        gameId: 'game-1',
+        viewerId: 'viewer-123',
+        tokenReceivedAt: 1797475000000,
+        viewerIdentityId: 'viewer-123',
+        email: 'test@example.com',
+      });
+    });
+
     it('should handle viewer with only email', () => {
       const { result } = renderHook(() => useGlobalViewerAuth());
 

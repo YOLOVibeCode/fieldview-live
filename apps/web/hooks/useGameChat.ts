@@ -46,6 +46,8 @@ export interface ChatMessage {
 interface UseGameChatOptions {
   gameId: string | null;
   viewerToken: string | null;
+  /** The page being watched (`team` or `team/game`). Each page has its own chat. */
+  slug?: string | null;
   enabled?: boolean;
   /** Optional transport injection for testing (defaults to SSEMessageTransport) */
   transport?: IMessageTransport;
@@ -54,6 +56,7 @@ interface UseGameChatOptions {
 export function useGameChat({ 
   gameId, 
   viewerToken, 
+  slug,
   enabled = true,
   transport: injectedTransport,
 }: UseGameChatOptions) {
@@ -152,8 +155,11 @@ export function useGameChat({
       );
     }
 
+    // A different page is a different chat: start from an empty list.
+    setMessages([]);
+
     // Connect
-    transport.connect(gameId, viewerToken).catch((err) => {
+    transport.connect(gameId, viewerToken, slug).catch((err) => {
       console.error('[Chat] Failed to connect:', err);
       setError(err.message);
     });
@@ -168,7 +174,7 @@ export function useGameChat({
         transport.disconnect();
       }
     };
-  }, [enabled, gameId, viewerToken, transport]);
+  }, [enabled, gameId, viewerToken, slug, transport]);
 
   const sendMessage = useCallback(async (text: string) => {
     return transport.sendMessage(text);

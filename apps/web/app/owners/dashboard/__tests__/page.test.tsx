@@ -4,7 +4,7 @@
  */
 
 import type { CoachTextPhoneStatus, CoachTextStatus } from '@fieldview/data-model';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { apiClient, type OwnerDirectStreamSummary } from '@/lib/api-client';
@@ -28,6 +28,7 @@ vi.mock('@/lib/api-client', () => ({
     ownerTextCommands: vi.fn(),
     ownerDirectStreams: vi.fn(),
     ownerTeam: vi.fn(),
+    getAnnouncements: vi.fn(),
   },
 }));
 
@@ -386,5 +387,42 @@ describe('OwnerDashboardPage team and roles', () => {
 
     expect(screen.getByTestId('card-payments')).toBeInTheDocument();
     expect(screen.getByTestId('card-earnings')).toBeInTheDocument();
+  });
+});
+
+describe('OwnerDashboardPage news from FieldView', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    store.clear();
+    localStorage.setItem('owner_token', 'owner-jwt');
+    localStorage.setItem('owner_token_expires', new Date(Date.now() + 3_600_000).toISOString());
+    getPaymentsStatus.mockRejectedValue(new Error('no payments state in this test'));
+    getLedger.mockResolvedValue({
+      totals: { grossCents: 0, platformFeeCents: 0, ownerNetCents: 0 },
+    } as Awaited<ReturnType<typeof apiClient.ownerLedger>>);
+    getDirectStreams.mockResolvedValue({ streams: [] });
+    getTeam.mockResolvedValue({
+      you: { id: 'u1', email: 'coach@example.com', role: 'owner_admin', level: 'owner' },
+      members: [],
+    });
+  });
+
+  it('shows the coach an announcement the super admin posted', async () => {
+    vi.mocked(apiClient.getAnnouncements).mockResolvedValue({
+      announcements: [{ id: 'a-1', message: 'Season passes are here.', createdAt: new Date().toISOString(), expiresAt: null }],
+    });
+
+    render(<OwnerDashboardPage />);
+
+    expect(await screen.findByTestId('platform-announcement-banner')).toHaveTextContent('Season passes are here.');
+  });
+
+  it('shows nothing, and keeps the dashboard, when there is no news or it cannot be loaded', async () => {
+    vi.mocked(apiClient.getAnnouncements).mockRejectedValue(new Error('offline'));
+
+    render(<OwnerDashboardPage />);
+
+    await waitFor(() => expect(getDirectStreams).toHaveBeenCalled());
+    expect(screen.queryByTestId('platform-announcement-banner')).not.toBeInTheDocument();
   });
 });

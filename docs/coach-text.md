@@ -66,7 +66,10 @@ secret, the portal page works but no text is ever acted on.
    US and Canadian numbers are accepted.
 3. The page shows a six-digit code, and a link that opens the phone's messages app with
    `LINK <code>` filled in. The code lasts ten minutes. The owner gives the code to the person.
-4. The person sends that text from that phone to the FieldView number. They need no login.
+4. The person sends that text from that phone to the FieldView number. They need no login. The
+   six digits alone also work (a phone's "Copy Code" copies only the digits), as long as a login is
+   waiting on that phone and the digits are not a game keyword. From any other phone, six digits
+   go to keyword routing, so a stranger never learns that someone typed their number.
 5. FieldView links the phone, replies, and emails the login. The page checks every three seconds
    and the row turns to **Linked**.
 
@@ -320,7 +323,7 @@ this release.
 | What the owner sees                                                     | Cause                                                                                                                                                         | Fix                                                                                  |
 | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | On the page: "A text arrived but could not be verified. Send it again." | The relay did not mark the text as signed by Twilio, or the text came without a message id.                                                                   | If it repeats, fix the relay's Twilio signature setup. Do not loosen the check here. |
-| The reply "Game not found. Please check your keyword and try again."    | The text was not treated as an owner text, so it went to keyword routing. The switch is off, `RELAY_INBOUND_SECRET` is missing, or the text was not verified. | Check the two settings, then the relay.                                              |
+| The reply "Game not found. Please check your keyword and try again."    | The text was not treated as an owner text, so it went to keyword routing. The switch is off, `RELAY_INBOUND_SECRET` is missing, the text was not verified, or the phone is not linked yet (any text but the code from a phone still waiting gets this). | Check the two settings, then the relay. A waiting phone sends the code first.        |
 | The reply "That code did not match or has expired."                     | Wrong code, a code older than ten minutes, five wrong tries, or a text from a phone other than the one typed.                                                 | Ask for a new code.                                                                  |
 | The reply "This phone already works with 9 accounts."                   | The phone is on nine accounts.                                                                                                                                | Remove it from one of them first.                                                    |
 | On the page: "Too many link attempts, please try again later."          | Ten codes for the account in 15 minutes.                                                                                                                      | Wait 15 minutes.                                                                     |

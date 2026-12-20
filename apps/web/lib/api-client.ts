@@ -189,6 +189,27 @@ export interface AdminPlatformConfig {
   updatedAt: string | null;
 }
 
+/** A FieldView announcement as a page shows it (GET /api/public/announcements). */
+export interface PlatformAnnouncement {
+  id: string;
+  message: string;
+  createdAt: string;
+  /** null = shown until a super admin ends it. */
+  expiresAt: string | null;
+}
+
+/** The same, with its state, for the super admin's list. */
+export interface AdminAnnouncement extends PlatformAnnouncement {
+  endedAt: string | null;
+  status: 'active' | 'expired' | 'ended';
+}
+
+export interface AdminAnnouncementList {
+  announcements: AdminAnnouncement[];
+  maxLength: number;
+  maxHours: number;
+}
+
 export interface AdminOwnerFee {
   ownerAccountId: string;
   name?: string;
@@ -864,6 +885,36 @@ export const apiClient = {
       method: 'PUT',
       headers: { ...withBearerToken(sessionToken) },
       body: JSON.stringify({ platformFeeBps }),
+    });
+  },
+
+  /** The announcements every team and game page should show right now. No sign-in. */
+  async getAnnouncements(): Promise<{ announcements: PlatformAnnouncement[] }> {
+    return apiRequest<{ announcements: PlatformAnnouncement[] }>(`/api/public/announcements`);
+  },
+
+  async adminListAnnouncements(sessionToken: string): Promise<AdminAnnouncementList> {
+    return apiRequest<AdminAnnouncementList>(`/api/admin/announcements`, {
+      headers: { ...withBearerToken(sessionToken) },
+    });
+  },
+
+  /** hours: how long to show it; null = until it is ended. Super admin only. */
+  async adminCreateAnnouncement(
+    sessionToken: string,
+    input: { message: string; hours: number | null },
+  ): Promise<AdminAnnouncement> {
+    return apiRequest<AdminAnnouncement>(`/api/admin/announcements`, {
+      method: 'POST',
+      headers: { ...withBearerToken(sessionToken) },
+      body: JSON.stringify(input),
+    });
+  },
+
+  async adminEndAnnouncement(sessionToken: string, id: string): Promise<AdminAnnouncement> {
+    return apiRequest<AdminAnnouncement>(`/api/admin/announcements/${encodeURIComponent(id)}/end`, {
+      method: 'POST',
+      headers: { ...withBearerToken(sessionToken) },
     });
   },
 

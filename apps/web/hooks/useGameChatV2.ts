@@ -32,6 +32,8 @@ import type { GameEventPayload } from '@fieldview/data-model';
 interface UseGameChatV2Options {
   gameId: string | null;
   viewerToken: string | null;
+  /** The page being watched (`team` or `team/game`). Each page has its own chat. */
+  slug?: string | null;
   enabled?: boolean;
   currentUserId?: string;
 }
@@ -96,21 +98,14 @@ function transformMessage(msg: ChatMessage): ChatMessageData {
 }
 
 /**
- * Hook that adapts useGameChat to v2 Chat component interface
+ * The v2 Chat component's view of a chat that is already connected.
+ * A page that also needs the v1 shape calls useGameChat once and adapts it with this,
+ * so the viewer holds one live connection, not two.
  */
-export function useGameChatV2({
-  gameId,
-  viewerToken,
-  enabled = true,
-  currentUserId,
-}: UseGameChatV2Options): UseGameChatV2Return {
-  // Use existing v1 hook
-  const v1Chat = useGameChat({
-    gameId,
-    viewerToken,
-    enabled,
-  });
-
+export function useChatV2Adapter(
+  v1Chat: ReturnType<typeof useGameChat>,
+  currentUserId?: string,
+): UseGameChatV2Return {
   // Transform messages to v2 format
   const messages = useMemo(
     () => v1Chat.messages.map(transformMessage),
@@ -136,3 +131,22 @@ export function useGameChatV2({
   };
 }
 
+/**
+ * Hook that adapts useGameChat to v2 Chat component interface
+ */
+export function useGameChatV2({
+  gameId,
+  viewerToken,
+  slug,
+  enabled = true,
+  currentUserId,
+}: UseGameChatV2Options): UseGameChatV2Return {
+  const v1Chat = useGameChat({
+    gameId,
+    viewerToken,
+    slug,
+    enabled,
+  });
+
+  return useChatV2Adapter(v1Chat, currentUserId);
+}

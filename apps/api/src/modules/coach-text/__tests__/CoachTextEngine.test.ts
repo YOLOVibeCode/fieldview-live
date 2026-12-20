@@ -296,6 +296,68 @@ describe('CoachTextEngine', () => {
     });
   });
 
+  describe('the code alone, the way a phone copies it', () => {
+    it('links a phone a login is waiting on, and keeps a log row without the code', async () => {
+      waitOn(PHONE);
+
+      expect(await engine.handleInbound(text({ body: CODE }))).toEqual({ handled: true, twiml: LINKED_TWIML });
+
+      expect(linking.completeFromText).toHaveBeenCalledWith({ from: PHONE, code: CODE });
+      expect(commands.rows).toMatchObject([{ body: 'LINK ******', interpreter: 'link', status: 'done' }]);
+      expect(JSON.stringify(commands.rows)).not.toContain(CODE);
+    });
+
+    it.each(['482 913', '482-913', ' 482913 '])('reads the code from %s', async (body) => {
+      waitOn(PHONE);
+
+      await engine.handleInbound(text({ body }));
+
+      expect(linking.completeFromText).toHaveBeenCalledWith({ from: PHONE, code: CODE });
+    });
+
+    it('answers a code that does not match like any LINK text', async () => {
+      waitOn(PHONE);
+      linking.completeFromText.mockResolvedValue({ matched: false, reason: 'wrong_code' });
+
+      expect(await engine.handleInbound(text({ body: '111111' }))).toEqual({ handled: true, twiml: NO_MATCH_TWIML });
+      expect(commands.rows[0]).toMatchObject({ status: 'rejected', reason: 'wrong_code' });
+    });
+
+    it('leaves six digits from a phone no login is waiting on to the viewer path, untouched', async () => {
+      waitOn('+12145550111');
+
+      expect(await engine.handleInbound(text({ body: CODE }))).toEqual({ handled: false });
+
+      expect(linking.completeFromText).not.toHaveBeenCalled();
+      expect(commands.rows).toEqual([]);
+    });
+
+    it('lets a game keyword made of digits go to the viewer path', async () => {
+      waitOn(PHONE);
+      keywords.words.add('234567');
+
+      expect(await engine.handleInbound(text({ body: '234567' }))).toEqual({ handled: false });
+
+      expect(linking.completeFromText).not.toHaveBeenCalled();
+    });
+
+    it('never links from a code alone the relay did not verify', async () => {
+      waitOn(PHONE);
+
+      expect(await engine.handleInbound(text({ body: CODE, twilioVerified: false }))).toEqual({ handled: false });
+
+      expect(linking.completeFromText).not.toHaveBeenCalled();
+    });
+
+    it('falls through to the viewer path when the waiting lookup fails', async () => {
+      waitOn(PHONE);
+      links.failNext = new Error('database is down');
+
+      expect(await engine.handleInbound(text({ body: CODE }))).toEqual({ handled: false });
+      expect(linking.completeFromText).not.toHaveBeenCalled();
+    });
+  });
+
   describe('ACCOUNT', () => {
     it('says so when the phone works with one account', async () => {
       links.addOwner(makeOwner({ accountName: 'Tigers FC' }));
