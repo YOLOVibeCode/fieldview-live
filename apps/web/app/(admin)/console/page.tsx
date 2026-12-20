@@ -57,6 +57,9 @@ export default function AdminConsolePage() {
               <p className="text-xs sm:text-sm text-muted-foreground hidden sm:block">Search-first support tooling</p>
             </div>
             <div className="flex items-center gap-2">
+            <Link href="/announcements">
+              <Button variant="ghost" size="sm" data-testid="link-admin-announcements">Announcements</Button>
+            </Link>
             <Link href="/settings">
               <Button variant="ghost" size="sm" data-testid="link-admin-settings">Settings</Button>
             </Link>

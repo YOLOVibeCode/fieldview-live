@@ -5,7 +5,7 @@
 
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { BottomSheet, TouchButton } from '@/components/v2/primitives';
 
 export interface ClockEditSheetProps {
@@ -33,13 +33,18 @@ export function ClockEditSheet({ isOpen, currentTime, onSave, onClose, clockRunn
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The match clock ticks on behind the open sheet. Take its time when the sheet opens and
+  // not again: read on every tick, it would write over the time being entered each second
+  // and wipe the reason a save was refused.
+  const latestTime = useRef(currentTime);
+  latestTime.current = currentTime;
   useEffect(() => {
     if (!isOpen) return;
-    const next = splitTime(currentTime);
+    const next = splitTime(latestTime.current);
     setMinutes(next.minutes);
     setSeconds(next.seconds);
     setError(null);
-  }, [isOpen, currentTime]);
+  }, [isOpen]);
 
   const shift = (deltaSeconds: number) => {
     const total = Math.min(MAX_MINUTES * 60 + 59, Math.max(0, minutes * 60 + seconds + deltaSeconds));

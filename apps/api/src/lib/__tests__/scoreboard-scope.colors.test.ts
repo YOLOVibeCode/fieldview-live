@@ -69,3 +69,25 @@ describe('seeding a game board', () => {
     expect(db.gameScoreboard.create.mock.calls[0][0].data).toMatchObject({ homeHighlightColor: '#FFCC00' });
   });
 });
+
+describe('two requests opening a new game page at once', () => {
+  it('uses the board the other request just made instead of failing', async () => {
+    db.directStreamEvent.findUnique.mockResolvedValue({ id: 'g1', eventSlug: 'g1' });
+    const made = { id: 'board-from-first-request', directStreamEventId: 'g1', homeScore: 0, awayScore: 0 };
+    db.gameScoreboard.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(made);
+    db.gameScoreboard.create.mockRejectedValue(Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }));
+
+    const scoped = await getOrCreateScopedScoreboard('tchs/g1');
+
+    expect(scoped.scoreboard).toBe(made);
+    expect(db.gameScoreboard.findFirst).toHaveBeenLastCalledWith({ where: { directStreamEventId: 'g1' } });
+  });
+
+  it('still fails on any other database error', async () => {
+    db.directStreamEvent.findUnique.mockResolvedValue({ id: 'g1', eventSlug: 'g1' });
+    db.gameScoreboard.create.mockRejectedValue(Object.assign(new Error('connection lost'), { code: 'P1001' }));
+
+    await expect(getOrCreateScopedScoreboard('tchs/g1')).rejects.toThrow('connection lost');
+  });
+});
+

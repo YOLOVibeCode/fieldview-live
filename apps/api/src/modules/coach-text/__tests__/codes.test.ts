@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { generateLinkCode, hashLinkCode, linkCodeMatches, maskLinkText, parseLinkText } from '../codes';
+import { generateLinkCode, hashLinkCode, linkCodeMatches, maskLinkText, parseBareCode, parseLinkText } from '../codes';
 
 describe('generateLinkCode', () => {
   it('gives six digits every time', () => {
@@ -42,6 +42,25 @@ describe('parseLinkText', () => {
     'ignores %s',
     (body) => {
       expect(parseLinkText(body)).toBeNull();
+    }
+  );
+});
+
+describe('parseBareCode', () => {
+  it.each([
+    ['482913', '482913'],
+    ['  482913 ', '482913'],
+    ['482 913', '482913'],
+    ['482-913', '482913'],
+    ['012345', '012345'],
+  ])('reads %s', (body, code) => {
+    expect(parseBareCode(body)).toBe(code);
+  });
+
+  it.each(['48291', '4829133', 'LINK 482913', '482913 now', 'ABC123', '48 2913', '482  913', ''])(
+    'ignores %s',
+    (body) => {
+      expect(parseBareCode(body)).toBeNull();
     }
   );
 });

@@ -35,6 +35,7 @@ export const NO_CRAWL_PATHS: readonly string[] = [
   '/account',
   '/owners/',
   '/superadmin',
+  '/announcements',
   '/console',
   '/settings',
   '/purchases',
@@ -73,6 +74,7 @@ export const TEAM_PAGE_SEGMENTS: readonly string[] = ['direct', 'lite', 'watch',
  */
 export const KNOWN_TOP_LEVEL_SEGMENTS: readonly string[] = [
   'account',
+  'announcements',
   'api',
   'checkout',
   'console',

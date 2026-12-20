@@ -53,6 +53,9 @@ export default function AdminSettingsPage() {
               <Link href="/revenue">
                 <Button variant="ghost" size="sm">Revenue</Button>
               </Link>
+              <Link href="/announcements">
+                <Button variant="ghost" size="sm" data-testid="link-admin-announcements">Announcements</Button>
+              </Link>
               <Button variant="outline" onClick={logout} aria-label="Sign out" className="shrink-0" data-testid="btn-admin-signout">
                 Sign out
               </Button>

@@ -17,6 +17,10 @@ export interface SendMessageInput {
   viewerId: string;
   displayName: string;
   message: string;
+  /** The game page's chat room; leave out (or null) for the team page's. */
+  eventId?: string | null;
+  /** The team page behind the game, kept on the message. */
+  directStreamId?: string;
 }
 
 export interface SendMessageResult {
@@ -29,9 +33,10 @@ export interface SendMessageResult {
  */
 export interface IChatService {
   /**
-   * Get recent messages snapshot for a game
+   * Get recent messages snapshot for a game, or for one chat room of it
+   * (eventId: null = the team page, an id = one game page).
    */
-  getGameSnapshot(gameId: string, limit?: number): Promise<ChatSnapshot>;
+  getGameSnapshot(gameId: string, limit?: number, eventId?: string | null): Promise<ChatSnapshot>;
 
   /**
    * Send a new message (with validation and rate limiting)

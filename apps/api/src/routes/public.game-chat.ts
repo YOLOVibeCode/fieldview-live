@@ -21,7 +21,8 @@ import { ChatService } from '../services/ChatService';
 import { getChatPubSub } from '../lib/chat-pubsub';
 import { logger } from '../lib/logger';
 import { verifyViewerToken } from '../lib/viewer-jwt';
-import { UnauthorizedError } from '../lib/errors';
+import { NotFoundError, UnauthorizedError } from '../lib/errors';
+import { chatRoomKey, type ChatRoom } from '../lib/chat-room';
 import { parseDirectKey } from '../lib/direct-slug';
 import { authorizeParticipant, STREAM_GATE_SELECT, type ParticipantContext } from '../lib/stream-participant';
 
@@ -44,33 +45,58 @@ const STREAM_GATE_FIELDS = STREAM_GATE_SELECT;
 /**
  * The direct stream (and event) behind a game's chat, or null for a game with no
  * direct stream. Found by the game first, so a token can't dodge the gate by naming
- * another slug; the token's slug only picks the event.
+ * another slug.
+ *
+ * The page being watched (`pageSlug`, `team` or `team/game`) picks the game, because a
+ * team's pages share one sign-in: a viewer who signed in on one game keeps that token on
+ * the next. Without it (an older page) the token's own page decides. A page on another
+ * team is ignored.
  */
-async function chatContext(gameId: string, tokenSlug: string): Promise<ParticipantContext | null> {
-  const { parentSlug, eventSlug } = parseDirectKey(tokenSlug);
+async function chatContext(
+  gameId: string,
+  tokenSlug: string,
+  pageSlug?: string | null,
+): Promise<ParticipantContext | null> {
+  const tokenPage = parseDirectKey(tokenSlug);
   const stream =
     (await prisma.directStream.findUnique({ where: { gameId }, select: STREAM_GATE_FIELDS })) ??
-    (await prisma.directStream.findUnique({ where: { slug: parentSlug }, select: STREAM_GATE_FIELDS }));
+    (await prisma.directStream.findUnique({ where: { slug: tokenPage.parentSlug }, select: STREAM_GATE_FIELDS }));
   if (!stream) return null;
-  const event = eventSlug && parentSlug === stream.slug
+
+  const asked = pageSlug ? parseDirectKey(pageSlug) : null;
+  const page = asked && asked.parentSlug === stream.slug ? asked : tokenPage;
+  const eventSlug = page.parentSlug === stream.slug ? page.eventSlug : undefined;
+  const event = eventSlug
     ? await prisma.directStreamEvent.findUnique({
         where: { directStreamId_eventSlug: { directStreamId: stream.id, eventSlug } },
         select: { id: true, chatEnabled: true, paywallEnabled: true, allowViewerScoreEdit: true, allowViewerNameEdit: true },
       })
     : null;
+  // A game page that names no real game must not fall through to the team page's chat.
+  if (eventSlug && !event && page === asked) throw new NotFoundError('Game not found');
   return { parentSlug: stream.slug, stream, event };
 }
 
-/** Chat is for people who may be there: the coach's switch on, and paid on a paywalled game. */
+/** `?slug=` on a chat request: the page the viewer is on. */
+function pageSlugOf(req: ViewerAuthRequest): string | null {
+  const raw = req.query.slug;
+  return typeof raw === 'string' && raw.length > 0 && raw.length <= 200 ? raw : null;
+}
+
+/**
+ * Chat is for people who may be there: the coach's switch on, and paid on a paywalled game.
+ * Returns the room the caller may use: the team page's chat, or one game's.
+ */
 async function requireChatAccess(
   req: ViewerAuthRequest,
   gameId: string,
   tokenSlug: string,
   options: { viewerToken?: string; accessToken?: string | null } = {},
-): Promise<void> {
-  const ctx = await chatContext(gameId, tokenSlug);
-  if (!ctx) return;
+): Promise<{ room: ChatRoom; directStreamId?: string }> {
+  const ctx = await chatContext(gameId, tokenSlug, pageSlugOf(req));
+  if (!ctx) return { room: { gameId } };
   await authorizeParticipant(req, ctx, 'chat', options);
+  return { room: { gameId, eventId: ctx.event?.id ?? null }, directStreamId: ctx.stream.id };
 }
 
 const SendMessageSchema = z.object({
@@ -78,9 +104,10 @@ const SendMessageSchema = z.object({
 });
 
 /**
- * POST /api/public/games/:gameId/chat/messages
+ * POST /api/public/games/:gameId/chat/messages[?slug=<page>]
  * 
- * Send a new chat message (requires viewer auth).
+ * Send a new chat message (requires viewer auth). `slug` is the page the viewer is on
+ * (`team` or `team/game`); the message goes to that page's chat only.
  */
 router.post(
   '/games/:gameId/chat/messages',
@@ -94,7 +121,7 @@ router.post(
         const viewerId = requireViewerId(req);
         const displayName = req.displayName!;
         const { message } = req.body as z.infer<typeof SendMessageSchema>;
-        await requireChatAccess(req, gameId, req.slug ?? '');
+        const { room, directStreamId } = await requireChatAccess(req, gameId, req.slug ?? '');
 
         const chatService = getChatService();
         const result = await chatService.sendMessage({
@@ -102,6 +129,8 @@ router.post(
           viewerId,
           displayName,
           message,
+          eventId: room.eventId,
+          directStreamId,
         });
 
         logger.info(
@@ -121,7 +150,8 @@ router.post(
  * GET /api/public/games/:gameId/chat/stream
  * 
  * SSE stream for real-time chat (requires viewer auth via query param).
- * Query param: ?token=<viewerToken>
+ * Query params: ?token=<viewerToken>[&slug=<page>][&access=<ticket>]
+ * Each page has its own chat: the team page, and every game of the team.
  */
 router.get(
   '/games/:gameId/chat/stream',
@@ -150,7 +180,8 @@ router.get(
 
         // EventSource can't send headers, so the paid entitlement comes as ?access=
         const access = typeof req.query.access === 'string' ? req.query.access : null;
-        await requireChatAccess(req, gameId, claims.slug, { viewerToken: token, accessToken: access });
+        const { room } = await requireChatAccess(req, gameId, claims.slug, { viewerToken: token, accessToken: access });
+        const channel = chatRoomKey(room);
 
         // Set SSE headers
         res.setHeader('Content-Type', 'text/event-stream');
@@ -165,24 +196,25 @@ router.get(
 
         // Send initial snapshot
         const chatService = getChatService();
-        const snapshot = await chatService.getGameSnapshot(gameId, 50);
+        const snapshot = await chatService.getGameSnapshot(gameId, 50, room.eventId);
 
         res.write(`event: chat_snapshot\n`);
         res.write(`data: ${JSON.stringify(snapshot)}\n\n`);
 
         // Subscribe to new messages
         const pubsub = getChatPubSub();
-        const unsubscribe = pubsub.subscribe(gameId, (msg) => {
+        const unsubscribe = pubsub.subscribe(channel, (msg) => {
           res.write(`event: chat_message\n`);
           res.write(`data: ${JSON.stringify(msg)}\n\n`);
         });
 
-        // Subscribe to admin broadcasts
-        const unsubBroadcast = pubsub.subscribeBroadcast(gameId, (payload) => {
+        // Subscribe to the coach's announcements for this page
+        const unsubBroadcast = pubsub.subscribeBroadcast(channel, (payload) => {
           res.write(`event: admin_broadcast\n`);
           res.write(`data: ${JSON.stringify(payload)}\n\n`);
         });
 
+        // Crowd reports are kept per team, so every page of the team hears them.
         const { getGameEventPubSub } = await import('../lib/game-event-pubsub');
         const unsubGameEvent = getGameEventPubSub().subscribe(gameId, (payload) => {
           res.write(`event: game_event\n`);

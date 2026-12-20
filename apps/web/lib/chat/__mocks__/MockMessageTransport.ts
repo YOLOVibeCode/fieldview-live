@@ -8,7 +8,8 @@
  * - Multi-user simulation (Alice, Bob, Charlie all in same test)
  * - Instant or delayed message delivery (configurable latency)
  * - Connection/error simulation
- * - Game isolation (game-1 separate from game-2)
+ * - Game isolation (game-1 separate from game-2), and page isolation within a
+ *   game when connect() is given a page slug
  * - Zero network dependencies
  * 
  * ## Usage
@@ -80,7 +81,10 @@ export class MockMessageTransport implements IMessageTransport {
   /**
    * Connect to chat for a game
    */
-  async connect(gameId: string, viewerToken: string): Promise<void> {
+  async connect(gameId: string, viewerToken: string, pageSlug?: string | null): Promise<void> {
+    // Like the server: each page (the team page, or one game) is its own chat.
+    // Without a page, the room is the game id, as before.
+    gameId = pageSlug ? `${gameId}|${pageSlug}` : gameId;
     this.gameId = gameId;
     this.viewerToken = viewerToken;
     this.connected = true;

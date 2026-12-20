@@ -26,8 +26,46 @@ describe('useGameChat', () => {
       }));
       
       await waitFor(() => {
-        expect(connectSpy).toHaveBeenCalledWith('game-123', 'token-abc');
+        expect(connectSpy).toHaveBeenCalledWith('game-123', 'token-abc', undefined);
       });
+    });
+
+    it('connects to the chat of the page being watched', async () => {
+      const transport = new MockMessageTransport('Test User');
+      const connectSpy = vi.spyOn(transport, 'connect');
+
+      renderHook(() => useGameChat({
+        gameId: 'game-123',
+        viewerToken: 'token-abc',
+        slug: 'tchs/varsity',
+        transport,
+      }));
+
+      await waitFor(() => {
+        expect(connectSpy).toHaveBeenCalledWith('game-123', 'token-abc', 'tchs/varsity');
+      });
+    });
+
+    it('starts from an empty list when the viewer moves to another game of the team', async () => {
+      const transport = new MockMessageTransport('Test User');
+      const connectSpy = vi.spyOn(transport, 'connect');
+
+      const { result, rerender } = renderHook(
+        ({ slug }) => useGameChat({ gameId: 'game-123', viewerToken: 'token-abc', slug, transport }),
+        { initialProps: { slug: 'tchs/varsity' } },
+      );
+      await waitFor(() => expect(result.current.isConnected).toBe(true));
+      await act(async () => {
+        await result.current.sendMessage('Varsity only');
+      });
+      await waitFor(() => expect(result.current.messages).toHaveLength(1));
+
+      rerender({ slug: 'tchs/jv' });
+
+      await waitFor(() => {
+        expect(connectSpy).toHaveBeenLastCalledWith('game-123', 'token-abc', 'tchs/jv');
+      });
+      expect(result.current.messages.some((m) => m.message === 'Varsity only')).toBe(false);
     });
     
     it('should not connect if enabled=false', () => {
@@ -322,7 +360,7 @@ describe('useGameChat', () => {
       );
       
       await waitFor(() => {
-        expect(connectSpy).toHaveBeenCalledWith('game-1', 'token-abc');
+        expect(connectSpy).toHaveBeenCalledWith('game-1', 'token-abc', undefined);
       });
       
       connectSpy.mockClear();
@@ -331,7 +369,7 @@ describe('useGameChat', () => {
       rerender({ gameId: 'game-2' });
       
       await waitFor(() => {
-        expect(connectSpy).toHaveBeenCalledWith('game-2', 'token-abc');
+        expect(connectSpy).toHaveBeenCalledWith('game-2', 'token-abc', undefined);
       });
     });
   });

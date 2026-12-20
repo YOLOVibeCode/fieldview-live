@@ -34,6 +34,12 @@ export interface ViewerAuthModalProps {
   description?: string;
   defaultEmail?: string; // Pre-fill email from global auth
   defaultName?: string; // Pre-fill name from global auth
+  /**
+   * The coach lets people join with just a name: no email field, and onRegister
+   * gets an empty email.
+   */
+  nameOnly?: boolean;
+  submitLabel?: string;
 }
 
 /**
@@ -51,6 +57,8 @@ export function ViewerAuthModal({
   description = 'Register your email to start chatting',
   defaultEmail = '',
   defaultName = '',
+  nameOnly = false,
+  submitLabel,
 }: ViewerAuthModalProps) {
   const [email, setEmail] = useState(defaultEmail);
   const [name, setName] = useState(defaultName);
@@ -91,12 +99,12 @@ export function ViewerAuthModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
-    const isEmailValid = validateEmail(email);
+    const isEmailValid = nameOnly || validateEmail(email);
     const isNameValid = validateName(name);
     
     if (isEmailValid && isNameValid) {
       // Call onRegister (can be async or sync)
-      await Promise.resolve(onRegister(email.trim(), name.trim()));
+      await Promise.resolve(onRegister(nameOnly ? '' : email.trim(), name.trim()));
     }
   };
 
@@ -189,7 +197,8 @@ export function ViewerAuthModal({
             )}
           </div>
 
-          {/* Email Input */}
+          {/* Email Input (not asked when the coach lets people join with just a name) */}
+          {!nameOnly && (
           <div>
             <label
               htmlFor="viewer-email"
@@ -234,6 +243,7 @@ export function ViewerAuthModal({
               </div>
             )}
           </div>
+          )}
 
           {/* Submit Button */}
           <TouchButton
@@ -243,19 +253,21 @@ export function ViewerAuthModal({
             fullWidth
             disabled={isLoading}
             data-testid="btn-submit-viewer-register"
-            aria-label="Register to chat"
+            aria-label={submitLabel ?? 'Register to chat'}
           >
-            {isLoading ? 'Registering...' : 'Register to Chat'}
+            {isLoading ? (nameOnly ? 'Joining…' : 'Registering...') : (submitLabel ?? (nameOnly ? 'Join' : 'Register to Chat'))}
           </TouchButton>
         </form>
 
         {/* Privacy Note */}
-        <p className="text-xs text-[var(--fv-color-text-tertiary)] text-center">
-          We'll send you a secure link to verify your email.
-          <br />
-          No password required!
-        </p>
-        <LegalLinks prefix="By registering you agree to our" testId="legal-links-viewer" />
+        {!nameOnly && (
+          <p className="text-xs text-[var(--fv-color-text-tertiary)] text-center">
+            We'll send you a secure link to verify your email.
+            <br />
+            No password required!
+          </p>
+        )}
+        <LegalLinks prefix={nameOnly ? 'By joining you agree to our' : 'By registering you agree to our'} testId="legal-links-viewer" />
       </div>
     </BottomSheet>
   );

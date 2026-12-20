@@ -44,11 +44,10 @@ export async function getOrCreateScopedScoreboard(rawSlug: string): Promise<Scop
 }
 
 async function findOrCreateBoard(stream: DirectStream, event: DirectStreamEvent | null): Promise<GameScoreboard> {
-  const existing = await prisma.gameScoreboard.findFirst({
-    where: event
-      ? { directStreamEventId: event.id }
-      : { directStreamId: stream.id, directStreamEventId: null },
-  });
+  const where = event
+    ? { directStreamEventId: event.id }
+    : { directStreamId: stream.id, directStreamEventId: null };
+  const existing = await prisma.gameScoreboard.findFirst({ where });
   if (existing) return existing;
 
   let seedSeconds = 0;
@@ -56,22 +55,32 @@ async function findOrCreateBoard(stream: DirectStream, event: DirectStreamEvent 
     seedSeconds = seedClockSeconds(sportRegistry.getSport(stream.sport));
   } catch { /* soccer-style 0 */ }
 
-  return prisma.gameScoreboard.create({
-    data: {
-      directStreamId: stream.id,
-      directStreamEventId: event?.id ?? null,
-      homeTeamName: event?.scoreboardHomeTeam ?? stream.scoreboardHomeTeam ?? 'Home',
-      awayTeamName: event?.scoreboardAwayTeam ?? stream.scoreboardAwayTeam ?? 'Away',
-      homeJerseyColor: event?.scoreboardHomeColor ?? stream.scoreboardHomeColor ?? '#003366',
-      awayJerseyColor: event?.scoreboardAwayColor ?? stream.scoreboardAwayColor ?? '#CC0000',
-      homeHighlightColor: event?.scoreboardHomeAccentColor ?? stream.scoreboardHomeAccentColor ?? null,
-      awayHighlightColor: event?.scoreboardAwayAccentColor ?? stream.scoreboardAwayAccentColor ?? null,
-      homeScore: 0,
-      awayScore: 0,
-      clockMode: 'stopped',
-      clockSeconds: seedSeconds,
-      isVisible: true,
-      position: 'top',
-    },
-  });
+  try {
+    return await prisma.gameScoreboard.create({
+      data: {
+        directStreamId: stream.id,
+        directStreamEventId: event?.id ?? null,
+        homeTeamName: event?.scoreboardHomeTeam ?? stream.scoreboardHomeTeam ?? 'Home',
+        awayTeamName: event?.scoreboardAwayTeam ?? stream.scoreboardAwayTeam ?? 'Away',
+        homeJerseyColor: event?.scoreboardHomeColor ?? stream.scoreboardHomeColor ?? '#003366',
+        awayJerseyColor: event?.scoreboardAwayColor ?? stream.scoreboardAwayColor ?? '#CC0000',
+        homeHighlightColor: event?.scoreboardHomeAccentColor ?? stream.scoreboardHomeAccentColor ?? null,
+        awayHighlightColor: event?.scoreboardAwayAccentColor ?? stream.scoreboardAwayAccentColor ?? null,
+        homeScore: 0,
+        awayScore: 0,
+        clockMode: 'stopped',
+        clockSeconds: seedSeconds,
+        isVisible: true,
+        position: 'top',
+      },
+    });
+  } catch (error) {
+    // A page opens with several scoreboard requests at once. When two of them find no
+    // board, the second create hits the one-board-per-game rule: use the board the first made.
+    if ((error as { code?: string }).code === 'P2002') {
+      const made = await prisma.gameScoreboard.findFirst({ where });
+      if (made) return made;
+    }
+    throw error;
+  }
 }

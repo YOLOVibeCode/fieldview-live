@@ -11,12 +11,22 @@ import type {
   ChatMessageData,
 } from '../IChatRepository';
 
+/**
+ * The messages of one chat room (see lib/chat-room).
+ * A game page also shows the team's crowd-report cards: reports are kept per team, not per game.
+ */
+function roomWhere(gameId: string, eventId?: string | null): Prisma.GameChatMessageWhereInput {
+  if (eventId === undefined) return { gameId };
+  if (eventId === null) return { gameId, directStreamEventId: null };
+  return { gameId, OR: [{ directStreamEventId: eventId }, { kind: 'game_event' }] };
+}
+
 export class ChatRepository implements IChatReader, IChatWriter {
   constructor(private prisma: PrismaClient) {}
 
-  async getRecentMessages(gameId: string, limit: number = 50): Promise<GameChatMessage[]> {
+  async getRecentMessages(gameId: string, limit: number = 50, eventId?: string | null): Promise<GameChatMessage[]> {
     return this.prisma.gameChatMessage.findMany({
-      where: { gameId },
+      where: roomWhere(gameId, eventId),
       orderBy: { createdAt: 'desc' },
       take: limit,
     });
@@ -36,9 +46,9 @@ export class ChatRepository implements IChatReader, IChatWriter {
     });
   }
 
-  async countMessages(gameId: string): Promise<number> {
+  async countMessages(gameId: string, eventId?: string | null): Promise<number> {
     return this.prisma.gameChatMessage.count({
-      where: { gameId },
+      where: roomWhere(gameId, eventId),
     });
   }
 
@@ -50,6 +60,7 @@ export class ChatRepository implements IChatReader, IChatWriter {
         displayName: data.displayName,
         message: data.message,
         directStreamId: data.directStreamId, // 🆕 Preserve link to DirectStream
+        directStreamEventId: data.directStreamEventId ?? undefined,
         kind: data.kind ?? 'text',
         metadata: data.metadata as Prisma.InputJsonValue | undefined,
       },

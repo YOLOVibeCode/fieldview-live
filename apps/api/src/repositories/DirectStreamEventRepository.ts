@@ -209,10 +209,17 @@ export class DirectStreamEventRepository implements IDirectStreamEventReader, ID
     });
   }
   
+  /**
+   * Removes a game page for good, and that game's chat with it.
+   * The chat goes first: a message's link to its game is cleared when the game goes
+   * (so that deleting a whole team page keeps its chat), and a message with no game
+   * belongs to the team page's own chat, where this game's messages would then turn up.
+   */
   async hardDelete(id: string): Promise<void> {
-    await this.prisma.directStreamEvent.delete({
-      where: { id },
-    });
+    await this.prisma.$transaction([
+      this.prisma.gameChatMessage.deleteMany({ where: { directStreamEventId: id } }),
+      this.prisma.directStreamEvent.delete({ where: { id } }),
+    ]);
   }
   
   async markReminderSent(id: string): Promise<DirectStreamEvent> {
