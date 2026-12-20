@@ -3,6 +3,9 @@
  * 
  * In-memory POC (works for single instance).
  * Production: swap with RedisChatPubSub for multi-replica.
+ *
+ * The `gameId` argument is the chat room's channel (lib/chat-room `chatRoomKey`):
+ * the bare game id for a team page, `gameId:eventId` for one game page.
  */
 
 import type { GameChatMessage } from '@prisma/client';

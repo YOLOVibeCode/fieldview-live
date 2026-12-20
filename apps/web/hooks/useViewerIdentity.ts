@@ -18,7 +18,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { apiRequest } from '@/lib/api-client';
-import { getUserFriendlyMessage } from '@/lib/error-messages';
+import { getParticipationMessage } from '@/lib/error-messages';
+import { isViewerTokenExpired, viewerTokenGameId, viewerTokenLapseAt } from '@/lib/viewer-token';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4301';
 const STORAGE_KEY = 'fieldview_viewer_identity';
@@ -33,6 +34,8 @@ interface ViewerIdentity {
   // Global auth fields (preserved for cross-stream auth)
   viewerIdentityId?: string;
   registeredAt?: string;
+  /** When this device received the token (epoch ms, device clock). */
+  tokenReceivedAt?: number;
 }
 
 interface UnlockData {
@@ -50,6 +53,7 @@ export function useViewerIdentity({ gameId, slug }: UseViewerIdentityProps) {
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [viewerId, setViewerId] = useState<string | null>(null); // Add viewerId state
+  const [tokenReceivedAt, setTokenReceivedAt] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -61,7 +65,14 @@ export function useViewerIdentity({ gameId, slug }: UseViewerIdentityProps) {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const identity: ViewerIdentity = JSON.parse(saved);
-        if (identity.gameId === gameId && identity.viewerToken) {
+        // A sign-in lasts a day. One that has run out is not a sign-in: the page then
+        // signs the viewer in again (saved name or email) or asks for a name.
+        if (
+          identity.gameId === gameId &&
+          identity.viewerToken &&
+          !isViewerTokenExpired(identity.viewerToken, Date.now(), identity.tokenReceivedAt)
+        ) {
+          setTokenReceivedAt(identity.tokenReceivedAt ?? null);
           setToken(identity.viewerToken);
           setViewerId(identity.viewerId || null);
           setIsUnlocked(true);
@@ -71,6 +82,26 @@ export function useViewerIdentity({ gameId, slug }: UseViewerIdentityProps) {
       console.error('Failed to load viewer identity:', err);
     }
   }, [gameId]);
+
+  // A page left open past the sign-in's life: sign out here when it runs out,
+  // so the page can sign the viewer in again instead of failing every request.
+  useEffect(() => {
+    const lapseAt = viewerTokenLapseAt(token, tokenReceivedAt);
+    if (lapseAt === null) return;
+    const lapse = () => {
+      setToken(null);
+      setViewerId(null);
+      setIsUnlocked(false);
+    };
+    const wait = lapseAt - Date.now();
+    if (wait <= 0) {
+      lapse();
+      return;
+    }
+    // setTimeout overflows past ~24.8 days; a sign-in is far shorter, but stay safe.
+    const timer = setTimeout(lapse, Math.min(wait, 2_147_000_000));
+    return () => clearTimeout(timer);
+  }, [token, tokenReceivedAt]);
 
   // Reset when viewer logs out (same-tab sync with clearViewerAuth)
   useEffect(() => {
@@ -103,11 +134,34 @@ export function useViewerIdentity({ gameId, slug }: UseViewerIdentityProps) {
       viewerId: data.viewerId,
       viewerIdentityId: data.viewerId,
       registeredAt: new Date().toISOString(),
+      tokenReceivedAt: Date.now(),
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(identity));
+    setTokenReceivedAt(identity.tokenReceivedAt ?? null);
     setToken(data.viewerToken);
     setViewerId(data.viewerId);
     setIsUnlocked(true);
+  }, []);
+
+  /**
+   * The server refused the sign-in (401): forget the token, here and in storage, so the
+   * page signs the viewer in again or asks for a name. The saved name and email stay.
+   */
+  const dropToken = useCallback(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const identity = JSON.parse(saved) as Partial<ViewerIdentity>;
+        delete identity.viewerToken;
+        delete identity.tokenReceivedAt;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(identity));
+      }
+    } catch {
+      // Storage unavailable or unreadable: the state below is what matters.
+    }
+    setToken(null);
+    setViewerId(null);
+    setIsUnlocked(false);
   }, []);
 
   const unlock = useCallback(async (data: UnlockData): Promise<{ viewerId: string | null; viewerToken: string } | void> => {
@@ -160,14 +214,18 @@ export function useViewerIdentity({ gameId, slug }: UseViewerIdentityProps) {
       const identity: ViewerIdentity = {
         ...data,
         viewerToken,
-        gameId: gameId || '', // Allow empty string for slug-only streams
+        // The token's own game: on a page that had no chat yet, the page's id is a
+        // placeholder until it is loaded again, and the sign-in must still match then.
+        gameId: viewerTokenGameId(viewerToken) ?? gameId ?? '',
         viewerId: viewerIdFromApi, // Save viewerId
         // Preserve or set viewerIdentityId (for cross-stream auth)
         viewerIdentityId: viewerIdFromApi || existingGlobalFields.viewerIdentityId,
         registeredAt: existingGlobalFields.registeredAt || new Date().toISOString(),
+        tokenReceivedAt: Date.now(),
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(identity));
 
+      setTokenReceivedAt(identity.tokenReceivedAt ?? null);
       setToken(viewerToken);
       setViewerId(viewerIdFromApi || null);
       setIsUnlocked(true);
@@ -175,7 +233,8 @@ export function useViewerIdentity({ gameId, slug }: UseViewerIdentityProps) {
       // Return the values for immediate use
       return { viewerId: viewerIdFromApi || null, viewerToken };
     } catch (err) {
-      const message = getUserFriendlyMessage(err);
+      // The server says why it refused ("That name is kept for the coach. Pick another one.").
+      const message = getParticipationMessage(err);
       setError(message);
       console.error('Unlock error:', err);
       // Re-throw to let the form handle it
@@ -193,5 +252,6 @@ export function useViewerIdentity({ gameId, slug }: UseViewerIdentityProps) {
     error,
     unlock,
     setExternalIdentity,
+    dropToken,
   };
 }

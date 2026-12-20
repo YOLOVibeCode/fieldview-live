@@ -8,6 +8,7 @@ import express, { type Router } from 'express';
 import { z } from 'zod';
 
 import { BadRequestError, ConflictError, NotFoundError, ForbiddenError, UnauthorizedError } from '../lib/errors';
+import { guestViewerEmail, isPlaceholderViewerEmail } from '../lib/placeholder-viewer';
 import { streamAccessCredentials } from '../lib/stream-entitlement';
 import { prisma } from '../lib/prisma';
 import { validateRequest } from '../middleware/validation';
@@ -24,8 +25,9 @@ router.use(rewriteHierarchicalPublicDirectPath);
 
 const UnlockViewerSchema = z.object({
   email: z.string().email(),
-  firstName: z.string().min(1).max(50),
-  lastName: z.string().min(1).max(50),
+  firstName: z.string().trim().min(1).max(50),
+  // The sign-up form has one name field, so a one-word name arrives with no last name.
+  lastName: z.string().trim().max(50).optional().default(''),
   wantsReminders: z.boolean().optional().default(true),
 });
 
@@ -33,6 +35,21 @@ const AutoRegisterSchema = z.object({
   directStreamSlug: z.string().min(1),
   viewerIdentityId: z.string().min(1),
 });
+
+/**
+ * Names nobody may show under: they would read as the coach or as FieldView in the chat
+ * and in the score history. Asked of the name as it is shown, on every way of signing in.
+ */
+export function isReservedGuestName(name: string): boolean {
+  const n = name.trim().toLowerCase().replace(/\s+/g, ' ');
+  return (
+    /^(coach|the coach|admin|administrator|moderator|mod|staff|official)$/.test(n) ||
+    /\badmin$/.test(n) ||
+    n.replace(/[^a-z]/g, '').includes('fieldview')
+  );
+}
+
+const NAME_RESERVED = 'That name is kept for the coach. Pick another one.';
 
 /**
  * POST /api/public/direct/:slug/viewer/unlock
@@ -55,6 +72,17 @@ router.post(
 
         const { parentSlug, eventSlug } = parseDirectKey(slug);
         const body = req.body as z.infer<typeof UnlockViewerSchema>;
+
+        // A guest who joined with just a name stays a guest: their made-up address is not
+        // a sign-up, and neither is the coach's own viewer row.
+        if (isPlaceholderViewerEmail(body.email)) {
+          throw new BadRequestError('Use your own email address to sign up.', { reason: 'email_placeholder' });
+        }
+        // Format display name for privacy; it is the name other people see.
+        const displayName = formatDisplayName(body.firstName, body.lastName);
+        if (isReservedGuestName(displayName)) {
+          throw new BadRequestError(NAME_RESERVED, { reason: 'name_reserved' });
+        }
 
         // Get DirectStream first (needed for email notifications AND Game auto-creation)
         const directStream = await prisma.directStream.findUnique({
@@ -168,9 +196,6 @@ router.post(
           }
         }
 
-        // Format display name for privacy
-        const displayName = formatDisplayName(body.firstName, body.lastName);
-
         // Generate viewer token
         const viewerToken = generateViewerToken({
           viewerId: viewer.id,
@@ -263,13 +288,14 @@ router.post(
 /**
  * POST /api/public/direct/:slug/viewer/anonymous-token
  *
- * Issue a viewer JWT for an anonymous user.
- * Requires allowAnonymousChat to be enabled on the stream.
- * Creates a synthetic ViewerIdentity with an auto-assigned guest name.
+ * Join with just a name: a viewer JWT for someone who has not registered an email.
+ * Works on the team page and on a game page (`team/game`), and only when the coach
+ * has turned on "chat with just a name" (allowAnonymousChat).
+ * Creates a synthetic ViewerIdentity; with no name given, the guest gets "Guest XXXX".
  */
 const AnonymousTokenSchema = z.object({
   sessionId: z.string().min(1).max(64),
-  displayName: z.string().min(1).max(50).optional(),
+  displayName: z.string().trim().min(1).max(50).optional(),
 });
 
 router.post(
@@ -282,11 +308,12 @@ router.post(
         if (!slug) {
           throw new BadRequestError('Slug is required');
         }
+        const { key, parentSlug, eventSlug } = parseDirectKey(slug);
 
         const body = req.body as z.infer<typeof AnonymousTokenSchema>;
 
         const directStream = await prisma.directStream.findUnique({
-          where: { slug },
+          where: { slug: parentSlug },
           select: {
             id: true,
             title: true,
@@ -301,18 +328,32 @@ router.post(
           throw new BadRequestError('Stream not found');
         }
 
+        if (eventSlug) {
+          const event = await prisma.directStreamEvent.findUnique({
+            where: { directStreamId_eventSlug: { directStreamId: directStream.id, eventSlug } },
+            select: { id: true },
+          });
+          if (!event) {
+            throw new NotFoundError('Stream event not found');
+          }
+        }
+
         if (!directStream.allowAnonymousChat) {
           throw new ForbiddenError('Anonymous chat is not enabled for this stream');
         }
 
-        const gameId = await ensureGameForDirectStream(slug, directStream);
+        if (body.displayName && isReservedGuestName(body.displayName)) {
+          throw new BadRequestError(NAME_RESERVED, { reason: 'name_reserved' });
+        }
+
+        const gameId = await ensureGameForDirectStream(parentSlug, directStream);
 
         // Generate guest name from sessionId hash if no displayName provided
         const guestCode = body.sessionId.slice(-4).toUpperCase();
         const displayName = body.displayName || `Guest ${guestCode}`;
 
         // Upsert anonymous ViewerIdentity with synthetic email
-        const anonEmail = `anon-${body.sessionId}@guest.fieldview.live`;
+        const anonEmail = guestViewerEmail(body.sessionId);
         const viewer = await prisma.viewerIdentity.upsert({
           where: { email: anonEmail },
           create: {
@@ -330,12 +371,12 @@ router.post(
         const viewerToken = generateViewerToken({
           viewerId: viewer.id,
           gameId,
-          slug,
+          slug: key,
           displayName,
         });
 
         logger.info(
-          { viewerId: viewer.id, gameId, slug, displayName, anonymous: true },
+          { viewerId: viewer.id, gameId, slug: key, displayName, anonymous: true },
           'Anonymous viewer token issued'
         );
 
@@ -406,6 +447,12 @@ router.post('/direct/:slug/viewer/from-entitlement', (req, res, next) => {
       if (!viewer.firstName?.trim()) {
         throw new ConflictError('Enter your name to join the chat.', { reason: 'name_required' });
       }
+      // Checkout takes any name; one that reads as the coach is not signed in under it.
+      // The page then shows the usual sign-up form, where they pick another.
+      const displayName = formatDisplayName(viewer.firstName, viewer.lastName ?? '');
+      if (isReservedGuestName(displayName)) {
+        throw new ConflictError(NAME_RESERVED, { reason: 'name_reserved' });
+      }
 
       const gameId = await ensureGameForDirectStream(parentSlug, directStream);
 
@@ -419,7 +466,6 @@ router.post('/direct/:slug/viewer/from-entitlement', (req, res, next) => {
       }
       await prisma.viewerIdentity.update({ where: { id: viewer.id }, data: { lastSeenAt: new Date() } });
 
-      const displayName = formatDisplayName(viewer.firstName, viewer.lastName ?? '');
       const viewerToken = generateViewerToken({ viewerId: viewer.id, gameId, slug, displayName });
 
       logger.info({ viewerId: viewer.id, gameId, slug }, 'Paid viewer signed in from entitlement');

@@ -3,6 +3,9 @@
  *
  * Endpoint:
  * - POST /api/public/direct/:slug/notify-me
+ *
+ * The handlers run detached, so every error answer goes through `next`. Thrown from a
+ * handler's own catch it would reach nobody: no answer, and an unhandled rejection.
  */
 
 import express, { type Request, type Response, type NextFunction } from 'express';
@@ -50,7 +53,7 @@ router.get(
       } catch (error: unknown) {
         const err = error as Error;
         if (err.message?.startsWith('Stream not found')) {
-          throw new NotFoundError(err.message);
+          return next(new NotFoundError(err.message));
         }
         logger.error({ error, slug: req.params.slug }, 'Failed to check notify-me status');
         next(error);
@@ -92,10 +95,10 @@ router.post(
       } catch (error: unknown) {
         const err = error as Error;
         if (err.message?.startsWith('Stream not found')) {
-          throw new NotFoundError(err.message);
+          return next(new NotFoundError(err.message));
         }
         if (err.message === 'Viewer not found') {
-          throw new NotFoundError(err.message);
+          return next(new NotFoundError(err.message));
         }
         logger.error({ error, slug: req.params.slug }, 'Failed to process notify-me');
         next(error);
@@ -138,7 +141,7 @@ router.delete(
       } catch (error: unknown) {
         const err = error as Error;
         if (err.message?.startsWith('Stream not found')) {
-          throw new NotFoundError(err.message);
+          return next(new NotFoundError(err.message));
         }
         logger.error({ error, slug: req.params.slug }, 'Failed to process notify-me unsubscribe');
         next(error);

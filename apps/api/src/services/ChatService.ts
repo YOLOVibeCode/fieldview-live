@@ -12,6 +12,7 @@ import type {
   SendMessageInput,
   SendMessageResult,
 } from './IChatService';
+import { chatRoomKey } from '../lib/chat-room';
 import { BadRequestError } from '../lib/errors';
 
 export class ChatService implements IChatService {
@@ -20,9 +21,9 @@ export class ChatService implements IChatService {
     private pubsub: IChatPubSub
   ) {}
 
-  async getGameSnapshot(gameId: string, limit: number = 50): Promise<ChatSnapshot> {
-    const messages = await this.chatRepo.getRecentMessages(gameId, limit);
-    const total = await this.chatRepo.countMessages(gameId);
+  async getGameSnapshot(gameId: string, limit: number = 50, eventId?: string | null): Promise<ChatSnapshot> {
+    const messages = await this.chatRepo.getRecentMessages(gameId, limit, eventId);
+    const total = await this.chatRepo.countMessages(gameId, eventId);
 
     return {
       gameId,
@@ -49,10 +50,12 @@ export class ChatService implements IChatService {
       viewerId: input.viewerId,
       displayName: input.displayName,
       message: trimmed,
+      directStreamId: input.directStreamId,
+      directStreamEventId: input.eventId ?? undefined,
     });
 
-    // Broadcast to all subscribers for this game
-    await this.pubsub.publish(input.gameId, message);
+    // Broadcast to everyone in the same room: the team page, or this one game
+    await this.pubsub.publish(chatRoomKey({ gameId: input.gameId, eventId: input.eventId }), message);
 
     return {
       message,

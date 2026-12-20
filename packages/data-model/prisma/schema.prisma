@@ -53,6 +53,20 @@ model PlatformConfig {
   updatedAt        DateTime @updatedAt
 }
 
+// A message from FieldView (super admin) shown on every team and game page: a banner and a row in the chat.
+// Active while endedAt is null and expiresAt is null or in the future.
+model PlatformAnnouncement {
+  id               String    @id @default(uuid()) @db.Uuid
+  message          String    @db.VarChar(500)
+  createdByAdminId String?   @db.Uuid
+  createdAt        DateTime  @default(now())
+  expiresAt        DateTime? // NULL = shown until a super admin ends it
+  endedAt          DateTime? // Set when a super admin ends it early
+
+  @@index([endedAt, expiresAt])
+  @@index([createdAt])
+}
+
 // A connected camera-platform account (Veo, …) that FieldView can ask "what is live right now?".
 // One per provider per owner. `secrets` is { name: ciphertext }: every value is AES-256-GCM
 // encrypted (apps/api/src/lib/encryption.ts) and must never be returned by an API or logged.
@@ -344,13 +358,19 @@ model GameChatMessage {
 
   // 🆕 Direct stream reference for chat preservation
   directStreamId String? @db.Uuid
+  // The game page this message was sent on. NULL = the team page's own chat.
+  // Cleared (not cascaded) when the game page goes, so deleting a team page keeps its chat;
+  // deleting one game page removes that game's chat first (DirectStreamEventRepository.hardDelete).
+  directStreamEventId String? @db.Uuid
 
-  game         Game           @relation(fields: [gameId], references: [id], onDelete: Cascade)
-  viewer       ViewerIdentity @relation(fields: [viewerId], references: [id], onDelete: Cascade)
-  directStream DirectStream?  @relation(fields: [directStreamId], references: [id], onDelete: SetNull)
-  gameEvent    GameEvent?
+  game              Game               @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  viewer            ViewerIdentity     @relation(fields: [viewerId], references: [id], onDelete: Cascade)
+  directStream      DirectStream?      @relation(fields: [directStreamId], references: [id], onDelete: SetNull)
+  directStreamEvent DirectStreamEvent? @relation(fields: [directStreamEventId], references: [id], onDelete: SetNull)
+  gameEvent         GameEvent?
 
   @@index([gameId])
+  @@index([gameId, directStreamEventId, createdAt])
   @@index([viewerId])
   @@index([directStreamId])
 }
@@ -807,6 +827,7 @@ model DirectStreamEvent {
   registrations      DirectStreamRegistration[]
   verificationTokens EmailVerificationToken[]
   purchases          Purchase[]
+  chatMessages       GameChatMessage[]
 
   @@unique([directStreamId, eventSlug]) // Ensure unique eventSlug per parent
   @@index([directStreamId])

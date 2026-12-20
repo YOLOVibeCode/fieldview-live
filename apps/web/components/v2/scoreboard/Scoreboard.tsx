@@ -25,6 +25,7 @@ import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ScoreCard } from './ScoreCard';
 import { ScoreEditSheet } from './ScoreEditSheet';
+import { useScoreEditGate } from './ScoreEditGate';
 import { GameClock } from './GameClock';
 import { ErrorToast } from '../ErrorToast';
 
@@ -94,6 +95,13 @@ export function Scoreboard({
   const awayWinning = awayTeam.score > homeTeam.score;
   const isTied = homeTeam.score === awayTeam.score;
   
+  // The page may hold the edit (it asks a signed-out fan for a name first).
+  const mayEdit = useScoreEditGate();
+  const startEditing = (team: 'home' | 'away') => {
+    if (!editable || !mayEdit()) return;
+    setEditingTeam(team);
+  };
+
   const handleSaveScore = async (newScore: number) => {
     if (editingTeam && onScoreUpdate) {
       await onScoreUpdate(editingTeam, newScore);
@@ -174,7 +182,7 @@ export function Scoreboard({
             losing={awayWinning && !isTied}
             variant={mode === 'minimal' ? 'compact' : 'default'}
             editable={editable}
-            onTap={() => editable && setEditingTeam('home')}
+            onTap={() => startEditing('home')}
           />
           
           {/* VS Separator (floating/minimal only) */}
@@ -195,7 +203,7 @@ export function Scoreboard({
             losing={homeWinning && !isTied}
             variant={mode === 'minimal' ? 'compact' : 'default'}
             editable={editable}
-            onTap={() => editable && setEditingTeam('away')}
+            onTap={() => startEditing('away')}
           />
         </div>
       </div>
