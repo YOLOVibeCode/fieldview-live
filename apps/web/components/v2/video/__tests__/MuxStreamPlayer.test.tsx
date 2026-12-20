@@ -22,16 +22,34 @@ const mediaState = {
   duration: Number.POSITIVE_INFINITY,
 };
 
+const soundState = { muted: true, volume: 1 };
+
+type MockMuxProps = {
+  onTimeUpdate?: (e: Event) => void;
+  onPlaying?: (e: Event) => void;
+  onVolumeChange?: (e: Event) => void;
+  streamType?: string;
+  children?: ReactNode;
+};
+
+let latestMuxProps: MockMuxProps = {};
+
 vi.mock('@mux/mux-player-react', () => ({
-  default: forwardRef(function MockMuxPlayer(
-    props: {
-      onTimeUpdate?: (e: Event) => void;
-      streamType?: string;
-      children?: ReactNode;
-    },
-    ref
-  ) {
+  default: forwardRef(function MockMuxPlayer(props: MockMuxProps, ref) {
+    latestMuxProps = props;
     useImperativeHandle(ref, () => ({
+      get muted() {
+        return soundState.muted;
+      },
+      set muted(value: boolean) {
+        soundState.muted = value;
+      },
+      get volume() {
+        return soundState.volume;
+      },
+      set volume(value: number) {
+        soundState.volume = value;
+      },
       get currentTime() {
         return mediaState.currentTime;
       },
@@ -100,5 +118,55 @@ describe('MuxStreamPlayer seek overlay', () => {
     await revealOverlay();
     fireEvent.click(screen.getByTestId('seek-overlay-btn-live'));
     expect(mediaState.currentTime).toBe(5100);
+  });
+});
+
+describe('MuxStreamPlayer tap for sound', () => {
+  beforeEach(() => {
+    soundState.muted = true;
+    soundState.volume = 1;
+  });
+
+  const startPlaying = (): void => {
+    act(() => {
+      latestMuxProps.onPlaying?.(new Event('playing'));
+    });
+  };
+
+  it('shows Tap for sound once the muted stream plays', () => {
+    render(<MuxStreamPlayer playbackId="pid" streamType="live" />);
+    expect(screen.queryByTestId('btn-tap-for-sound')).toBeNull();
+
+    startPlaying();
+
+    expect(screen.getByTestId('btn-tap-for-sound')).toBeInTheDocument();
+  });
+
+  it('turns sound on with one tap and hides the button', () => {
+    render(<MuxStreamPlayer playbackId="pid" streamType="live" />);
+    startPlaying();
+
+    fireEvent.click(screen.getByTestId('btn-tap-for-sound'));
+
+    expect(soundState.muted).toBe(false);
+    expect(screen.queryByTestId('btn-tap-for-sound')).toBeNull();
+  });
+
+  it('hides the button when sound is turned on from the player controls', () => {
+    render(<MuxStreamPlayer playbackId="pid" streamType="live" />);
+    startPlaying();
+
+    act(() => {
+      latestMuxProps.onVolumeChange?.({ target: { muted: false, volume: 1 } } as unknown as Event);
+    });
+
+    expect(screen.queryByTestId('btn-tap-for-sound')).toBeNull();
+  });
+
+  it('never shows for a stream that starts with sound', () => {
+    render(<MuxStreamPlayer playbackId="pid" streamType="live" muted={false} />);
+    startPlaying();
+
+    expect(screen.queryByTestId('btn-tap-for-sound')).toBeNull();
   });
 });

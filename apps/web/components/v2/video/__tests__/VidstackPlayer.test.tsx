@@ -7,6 +7,8 @@ const playerState = {
   currentTime: 5000,
   duration: Number.POSITIVE_INFINITY,
   paused: false,
+  muted: true,
+  volume: 1,
   seekable: {
     length: 1,
     start: () => 120,
@@ -14,12 +16,31 @@ const playerState = {
   } as TimeRanges,
 };
 
+type MockPlayerProps = {
+  children?: ReactNode;
+  'data-testid'?: string;
+  onPlaying?: () => void;
+  onVolumeChange?: (detail: { muted: boolean; volume: number }) => void;
+};
+
+let latestPlayerProps: MockPlayerProps = {};
+
 vi.mock('@vidstack/react', () => ({
-  MediaPlayer: forwardRef(function MockMediaPlayer(
-    props: { children?: ReactNode; 'data-testid'?: string },
-    ref
-  ) {
+  MediaPlayer: forwardRef(function MockMediaPlayer(props: MockPlayerProps, ref) {
+    latestPlayerProps = props;
     useImperativeHandle(ref, () => ({
+      get muted() {
+        return playerState.muted;
+      },
+      set muted(value: boolean) {
+        playerState.muted = value;
+      },
+      get volume() {
+        return playerState.volume;
+      },
+      set volume(value: number) {
+        playerState.volume = value;
+      },
       get currentTime() {
         return playerState.currentTime;
       },
@@ -97,5 +118,48 @@ describe('VidstackPlayer seek overlay', () => {
     fireEvent.click(screen.getByTestId('seek-overlay-btn-live'));
     expect(playerState.currentTime).toBe(5100);
     expect(Number.isFinite(playerState.currentTime)).toBe(true);
+  });
+});
+
+describe('VidstackPlayer tap for sound', () => {
+  beforeEach(() => {
+    playerState.muted = true;
+    playerState.volume = 1;
+  });
+
+  const startPlaying = (): void => {
+    act(() => {
+      latestPlayerProps.onPlaying?.();
+    });
+  };
+
+  it('shows Tap for sound once the muted stream plays', () => {
+    render(<VidstackPlayer src="https://example.com/live.m3u8" />);
+    expect(screen.queryByTestId('btn-tap-for-sound')).toBeNull();
+
+    startPlaying();
+
+    expect(screen.getByTestId('btn-tap-for-sound')).toBeInTheDocument();
+  });
+
+  it('turns sound on with one tap and hides the button', () => {
+    render(<VidstackPlayer src="https://example.com/live.m3u8" />);
+    startPlaying();
+
+    fireEvent.click(screen.getByTestId('btn-tap-for-sound'));
+
+    expect(playerState.muted).toBe(false);
+    expect(screen.queryByTestId('btn-tap-for-sound')).toBeNull();
+  });
+
+  it('hides the button when sound is turned on from the player controls', () => {
+    render(<VidstackPlayer src="https://example.com/live.m3u8" />);
+    startPlaying();
+
+    act(() => {
+      latestPlayerProps.onVolumeChange?.({ muted: false, volume: 1 });
+    });
+
+    expect(screen.queryByTestId('btn-tap-for-sound')).toBeNull();
   });
 });
