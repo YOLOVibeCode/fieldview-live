@@ -11,6 +11,7 @@ import pinoHttp from 'pino-http';
 import cron from 'node-cron';
 
 import { logger } from './lib/logger';
+import { installProcessSafetyNet } from './lib/process-safety-net';
 import { initSentry } from './lib/sentry';
 import { errorHandler } from './middleware/errorHandler';
 import { sendStreamReminders } from './jobs/send-stream-reminders';
@@ -236,6 +237,8 @@ initializeCleanupJobs();
 
 // Start server
 if (require.main === module) {
+  // Only the real process: tests import `app` and must keep their runner's own handling.
+  installProcessSafetyNet(process, logger);
   app.listen(PORT, () => {
     logger.info({ port: PORT }, 'API server started');
   });
