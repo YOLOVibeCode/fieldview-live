@@ -8,6 +8,7 @@
  * Example: /direct/tchs (parent) or /direct/tchs/soccer-20260109-varsity (event)
  */
 
+import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { Suspense } from 'react';
 
@@ -15,10 +16,29 @@ import { DirectStreamPageBase, type DirectStreamPageConfig } from '@/components/
 import { TeamScheduleLink } from '@/components/v2/schedule/ScheduleSlot';
 import { TeamSchedule } from '@/components/v2/schedule/TeamSchedule';
 
+import { buildLinkPreview, previewImagePath, previewSlug } from '../../../../lib/link-preview';
+import { fetchPreviewSource } from '../../../../lib/link-preview-fetch';
+
 interface DirectStreamEventPageProps {
   params: {
     slug: string;
     event?: string[];
+  };
+}
+
+/** What the link shows when pasted into a text, a chat or a post: the game, its time and teams. */
+export async function generateMetadata({ params }: DirectStreamEventPageProps): Promise<Metadata> {
+  const slug = previewSlug([params.slug, ...(params.event ?? [])].join('/'));
+  if (!slug) return {};
+  const preview = buildLinkPreview(await fetchPreviewSource(slug));
+  const url = `/direct/${slug}`;
+  const image = { url: previewImagePath(slug), width: 1200, height: 630, alt: preview.imageAlt };
+  return {
+    title: preview.title,
+    description: preview.description,
+    alternates: { canonical: url },
+    openGraph: { type: 'website', url, title: preview.title, description: preview.description, images: [image] },
+    twitter: { card: 'summary_large_image', title: preview.title, description: preview.description, images: [image] },
   };
 }
 
