@@ -768,4 +768,119 @@ describe('CoachTextEngine commands', () => {
       expect(await engine.hintForYes({ from: PHONE, twilioVerified: true })).toBeNull();
     });
   });
+
+  // ── ATTACH with named pages ───────────────────────────────────────────────
+
+  describe('ATTACH with named pages', () => {
+    const TEAM = '99999999-9999-4999-8999-999999999999';
+
+    beforeEach(() => {
+      linkOne();
+      pages.add('account-1', { eventId: GAME_A, title: 'Varsity vs Riverside' });
+      pages.add('account-1', { eventId: GAME_B, title: 'JV vs Riverside' });
+      pages.add('account-1', { eventId: GAME_C, title: 'JV2 vs Riverside' });
+      pages.addTeam('account-1', { directStreamId: TEAM, title: 'Diablos', slug: 'diablos', streamUrl: URL_OLD });
+    });
+
+    it('"the JV and JV2 games": both get the stream in one change, and one UNDO puts both back', async () => {
+      live('account-1', [stream('Diablos vs Riverside', URL_1)]);
+
+      const result = await send('put the live stream on the JV and JV2 games');
+
+      expect(words(result)).toBe(
+        'Done. JV vs Riverside and JV2 vs Riverside now show Diablos vs Riverside from Veo, started 7:10 PM. https://fieldview.live/direct/diablos/jv-vs-riverside https://fieldview.live/direct/diablos/jv2-vs-riverside Viewers may need to refresh. Text UNDO to put them all back.'
+      );
+      expect(pages.pages.get(GAME_B)?.game.streamUrl).toBe(URL_1);
+      expect(pages.pages.get(GAME_C)?.game.streamUrl).toBe(URL_1);
+      expect(pages.pages.get(GAME_A)?.game.streamUrl).toBeNull();
+      expect(lastRow()).toMatchObject({ status: 'done', action: 'attach', reason: 'attached' });
+      expect(lastRow().replyText).not.toContain('stream.example.com');
+
+      now = new Date(now.getTime() + 5 * MINUTE);
+      expect(words(await send('UNDO'))).toBe('Put back. JV vs Riverside and JV2 vs Riverside show their earlier stream again.');
+      expect(pages.pages.get(GAME_B)?.game.streamUrl).toBeNull();
+      expect(pages.pages.get(GAME_C)?.game.streamUrl).toBeNull();
+    });
+
+    it('"all the Riverside games": every game that matches', async () => {
+      live('account-1', [stream('Diablos vs Riverside', URL_1)]);
+
+      expect(words(await send('set the live stream on all the Riverside games'))).toMatch(
+        /^Done\. Varsity vs Riverside, JV vs Riverside and JV2 vs Riverside now show Diablos vs Riverside from Veo, started 7:10 PM\. Viewers may need to refresh\. Text UNDO to put them all back\.$/
+      );
+      expect([GAME_A, GAME_B, GAME_C].map((id) => pages.pages.get(id)?.game.streamUrl)).toEqual([URL_1, URL_1, URL_1]);
+    });
+
+    it('a name that matches one game picks it, with no question', async () => {
+      live('account-1', [stream('Diablos vs Riverside', URL_1)]);
+
+      expect(words(await send('put the stream on the JV2 game'))).toMatch(/^Done\. JV2 vs Riverside now shows Diablos vs Riverside/);
+      expect(pages.pages.get(GAME_C)?.game.streamUrl).toBe(URL_1);
+      expect(pages.pages.get(GAME_B)?.game.streamUrl).toBeNull();
+    });
+
+    it('a name that matches several games without "both" or "all": asks among those only', async () => {
+      pages.add('account-1', { eventId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', title: 'U12 vs Central' });
+      live('account-1', [stream('Diablos vs Riverside', URL_1)]);
+
+      const asked = words(await send('put the stream on the Riverside game'));
+
+      expect(asked).toMatch(/^3 games are on now\. Which one gets Diablos vs Riverside\?/);
+      expect(asked).not.toContain('Central');
+    });
+
+    it('"the team page": the team page gets the stream, and UNDO puts its earlier one back', async () => {
+      live('account-1', [stream('Diablos vs Riverside', URL_1)]);
+
+      expect(words(await send('change the team page video to the live stream'))).toBe(
+        'Done. Diablos team page now shows Diablos vs Riverside from Veo, started 7:10 PM. https://fieldview.live/direct/diablos Viewers may need to refresh. Text UNDO to put it back.'
+      );
+      expect(pages.teams.get(TEAM)?.team.streamUrl).toBe(URL_1);
+      expect(pages.pages.get(GAME_A)?.game.streamUrl).toBeNull();
+
+      expect(words(await send('UNDO'))).toBe('Put back. Diablos team page shows its earlier stream again.');
+      expect(pages.teams.get(TEAM)?.team.streamUrl).toBe(URL_OLD);
+    });
+
+    it('a name no game has is not guessed: it asks as if no page was named', async () => {
+      live('account-1', [stream('Diablos vs Riverside', URL_1)]);
+
+      expect(words(await send('put the stream on the Eagles game'))).toMatch(/^3 games are on now\. Which one gets/);
+      expect([GAME_A, GAME_B, GAME_C].map((id) => pages.pages.get(id)?.game.streamUrl)).toEqual([null, null, null]);
+    });
+
+    it('several pages, two streams: asks which stream once, then puts it on every page', async () => {
+      live('account-1', [stream('Diablos vs Riverside', URL_1), stream('U15 - Solar', URL_2)]);
+
+      const asked = words(await send('put the stream on the JV and JV2 games'));
+      expect(asked).toMatch(/^2 streams are live\. Which one goes on 2 pages\? Reply with a number:\n1 Diablos vs Riverside/);
+
+      expect(words(await send('1'))).toMatch(/^Done\. JV vs Riverside and JV2 vs Riverside now show Diablos vs Riverside/);
+      expect(pages.pages.get(GAME_B)?.game.streamUrl).toBe(URL_1);
+      expect(pages.pages.get(GAME_C)?.game.streamUrl).toBe(URL_1);
+      expect(lookup.calls).toBe(1);
+    });
+
+    it('UNDO leaves alone a page someone changed since, and says so', async () => {
+      live('account-1', [stream('Diablos vs Riverside', URL_1)]);
+      await send('put the live stream on the JV and JV2 games');
+      const jv2 = pages.pages.get(GAME_C);
+      if (jv2) jv2.game.streamUrl = URL_2;
+
+      expect(words(await send('UNDO'))).toBe(
+        'Put back. JV vs Riverside shows its earlier stream again. JV2 vs Riverside changed since, so it was left alone.'
+      );
+      expect(pages.pages.get(GAME_B)?.game.streamUrl).toBeNull();
+      expect(pages.pages.get(GAME_C)?.game.streamUrl).toBe(URL_2);
+    });
+
+    it('says nothing changed when every named page already shows the stream', async () => {
+      live('account-1', [stream('Diablos vs Riverside', URL_1)]);
+      await send('put the live stream on the JV and JV2 games');
+
+      expect(words(await send('put the live stream on the JV and JV2 games'))).toBe(
+        'JV vs Riverside and JV2 vs Riverside already show that stream. Nothing changed.'
+      );
+    });
+  });
 });

@@ -16,9 +16,10 @@ export function dayTime(at: Date, timeZone: string): string {
   return new Intl.DateTimeFormat('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone }).format(at);
 }
 
-/** The public game page. Viewers open it; it never carries the stream URL itself. */
+/** The public page, a game's or a team's. Viewers open it; it never carries the stream URL itself. */
 export function pageUrl(page: Pick<AttachedPage, 'parentSlug' | 'eventSlug'>): string {
-  return `${publicAppUrl()}/direct/${encodeURIComponent(page.parentSlug)}/${encodeURIComponent(page.eventSlug)}`;
+  const team = `${publicAppUrl()}/direct/${encodeURIComponent(page.parentSlug)}`;
+  return page.eventSlug ? `${team}/${encodeURIComponent(page.eventSlug)}` : team;
 }
 
 /** Provider id to its display name, from the lookup's own source reports. */

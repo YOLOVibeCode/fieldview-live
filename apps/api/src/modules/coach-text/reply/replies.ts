@@ -113,6 +113,22 @@ export interface GameLine {
   hasStream: boolean;
 }
 
+/** "A", "A and B", "A, B and C", each title cut to `length`. */
+function titleList(titles: string[], length: number): string {
+  const cut = titles.map((text) => title(text, length));
+  return cut.length <= 1 ? cut.join('') : `${cut.slice(0, -1).join(', ')} and ${cut[cut.length - 1]}`;
+}
+
+/** A stream put on several pages at once. */
+export interface AttachedPagesReply {
+  pages: string[];
+  stream: string;
+  provider: string;
+  startedAt: string | null;
+  /** The public pages, at most two: more would not fit a text. */
+  pageUrls: string[];
+}
+
 export interface AttachedReply {
   game: string;
   stream: string;
@@ -311,6 +327,16 @@ export const replies = {
     );
   },
 
+  attachedPages(input: AttachedPagesReply): string {
+    const started = input.startedAt ? `, started ${input.startedAt}` : '';
+    const links = input.pageUrls.slice(0, 2).join(' ');
+    return prefixSmsBrand(
+      `Done. ${titleList(input.pages, 28)} now ${input.pages.length === 1 ? 'shows' : 'show'} ${title(input.stream, 32)} from ${input.provider}${started}.${links ? ` ${links}` : ''} Viewers may need to refresh. Text UNDO to put ${input.pages.length === 1 ? 'it' : 'them all'} back.`
+    );
+  },
+  alreadyShowAll(pages: string[]): string {
+    return prefixSmsBrand(`${titleList(pages, 28)} already ${pages.length === 1 ? 'shows' : 'show'} that stream. Nothing changed.`);
+  },
   alreadyShows(game: string): string {
     return prefixSmsBrand(`Nothing changed. ${title(game)} already shows that stream.`);
   },
@@ -350,6 +376,14 @@ export const replies = {
     return prefixSmsBrand(`Put back. ${title(game)} shows its earlier stream again.`);
   },
 
+  undonePages(undone: string[], changed: string[]): string {
+    const back =
+      undone.length > 0
+        ? `Put back. ${titleList(undone, 28)} ${undone.length === 1 ? 'shows its' : 'show their'} earlier stream again.`
+        : 'Nothing put back.';
+    const left = changed.length > 0 ? ` ${titleList(changed, 28)} changed since, so ${changed.length === 1 ? 'it was' : 'they were'} left alone.` : '';
+    return prefixSmsBrand(`${back}${left}`);
+  },
   nothingToUndo(): string {
     return prefixSmsBrand('Nothing to undo.');
   },
