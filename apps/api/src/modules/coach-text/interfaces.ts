@@ -46,12 +46,29 @@ export interface ICoachTextEngine {
 
 // ── Reading a text ──────────────────────────────────────────────────────────
 
+/**
+ * Which pages an attach text names. Read by fixed rules; the server still
+ * checks every page against the account and the games on now.
+ */
+export interface AttachTargets {
+  /** "both", "all", "every", "each": the coach means every page that matches. */
+  many: boolean;
+  /**
+   * Name words, grouped on "and". A page matches a group when every word of the
+   * group is a word of its title or slug. "riverside jv" is one group; "jv and jv2"
+   * is two.
+   */
+  groups: string[][];
+  /** "team page": the team's own page, which game pages without a stream fall back to. */
+  team: boolean;
+}
+
 /** What a coach's text asks for. Creating a page by text comes in a later update. */
 export type Intent =
   | { action: 'menu' }
   | { action: 'live' }
   | { action: 'games' }
-  | { action: 'attach'; offerNewPage: boolean }
+  | { action: 'attach'; offerNewPage: boolean; targets?: AttachTargets }
   | { action: 'undo' }
   | { action: 'unlink' };
 
@@ -450,6 +467,16 @@ export interface IGameReader {
   listUpcoming(ownerAccountId: string, now: Date, hours: number, limit: number): Promise<CoachGame[]>;
   /** The pages whose start is nearest to now, before or after, at most `limit`. */
   listNearest(ownerAccountId: string, now: Date, limit: number): Promise<CoachGame[]>;
+  /** The account's active team pages, at most `limit`. */
+  listTeamPages(ownerAccountId: string, limit: number): Promise<CoachTeamPage[]>;
+}
+
+/** A team's own page: what its game pages show when they have no stream of their own. */
+export interface CoachTeamPage {
+  directStreamId: string;
+  title: string;
+  slug: string;
+  streamUrl: string | null;
 }
 
 /** "What is live on this account's cameras?", with a short reuse so a second text is instant. */
@@ -461,11 +488,11 @@ export type { LiveStream, OwnerLiveStreams };
 
 // ── Changing a stream ───────────────────────────────────────────────────────
 
-/** Where a page lives, for the reply. */
+/** Where a page lives, for the reply. A team page has no event slug. */
 export interface AttachedPage {
   title: string;
   parentSlug: string;
-  eventSlug: string;
+  eventSlug: string | null;
 }
 
 export interface AttachWrite {
@@ -496,6 +523,34 @@ export type AttachResult =
   /** The reply window ran out. Nothing was written. */
   | { kind: 'late' };
 
+/** One page of a change that puts a stream on several pages at once. */
+export type PageTarget = { kind: 'event'; id: string } | { kind: 'team'; id: string };
+
+export interface AttachPagesWrite {
+  commandId: string;
+  ownerUserId: string;
+  ownerAccountId: string;
+  /** One to five pages; game pages and team pages may be mixed. */
+  pages: PageTarget[];
+  streamUrl: string;
+  phoneE164: string;
+  pendingId: string | null;
+  now: Date;
+  deadlineAtMs: number;
+}
+
+export type AttachPagesResult =
+  /** Every page now shows the stream. `same` lists those that already did. */
+  | { kind: 'attached'; changed: AttachedPage[]; same: AttachedPage[] }
+  /** Every page already showed the stream. Nothing was written. */
+  | { kind: 'same'; pages: AttachedPage[] }
+  /** One of the pages is not the account's active page any more. Nothing was written. */
+  | { kind: 'not_found' }
+  | { kind: 'question_closed' }
+  /** A page changed between the read and the write. Nothing was written. */
+  | { kind: 'changed' }
+  | { kind: 'late' };
+
 export interface UndoWrite {
   commandId: string;
   ownerUserId: string;
@@ -506,6 +561,8 @@ export interface UndoWrite {
 
 export type UndoResult =
   | { kind: 'undone'; page: AttachedPage }
+  /** A change to several pages was put back. `changed` lists pages someone changed since, left alone. */
+  | { kind: 'undone_pages'; undone: AttachedPage[]; changed: AttachedPage[] }
   /** No change by text on this account in the window, or it was undone already. */
   | { kind: 'nothing' }
   /** Someone changed the page after the text, so it was left alone. */
@@ -515,6 +572,8 @@ export type UndoResult =
 export interface IAttachWriter {
   /** Puts the stream on the page and pins it. */
   attach(input: AttachWrite): Promise<AttachResult>;
+  /** Puts the stream on several pages in one change, all or nothing. One UNDO puts them all back. */
+  attachPages(input: AttachPagesWrite): Promise<AttachPagesResult>;
   /** Puts back the URL and the pin the account's last change by text replaced, within 30 minutes. */
   undo(input: UndoWrite): Promise<UndoResult>;
 }

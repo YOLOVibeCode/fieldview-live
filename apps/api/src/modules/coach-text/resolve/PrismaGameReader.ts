@@ -7,7 +7,7 @@
 
 import type { Prisma, PrismaClient } from '@prisma/client';
 
-import type { CoachGame, IGameReader } from '../interfaces';
+import type { CoachGame, CoachTeamPage, IGameReader } from '../interfaces';
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -100,5 +100,15 @@ export class PrismaGameReader implements IGameReader {
       .sort((a, b) => distance(a) - distance(b))
       .slice(0, limit)
       .map(toGame);
+  }
+
+  async listTeamPages(ownerAccountId: string, limit: number): Promise<CoachTeamPage[]> {
+    const rows = await this.prisma.directStream.findMany({
+      where: { ownerAccountId, status: 'active' },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: limit,
+      select: { id: true, title: true, slug: true, streamUrl: true },
+    });
+    return rows.map((row) => ({ directStreamId: row.id, title: row.title, slug: row.slug, streamUrl: row.streamUrl }));
   }
 }

@@ -18,6 +18,20 @@ export async function runUndo(deps: Pick<CommandDeps, 'writer'>, ctx: CommandCon
   switch (result.kind) {
     case 'undone':
       return { reply: replies.undone(result.page.title), status: 'done', reason: 'undone', action: 'undo' };
+    case 'undone_pages':
+      return result.undone.length > 0
+        ? {
+            reply: replies.undonePages(result.undone.map((page) => page.title), result.changed.map((page) => page.title)),
+            status: 'done',
+            reason: 'undone',
+            action: 'undo',
+          }
+        : {
+            reply: replies.undonePages([], result.changed.map((page) => page.title)),
+            status: 'no_change',
+            reason: 'changed_since',
+            action: 'undo',
+          };
     case 'changed':
       return {
         reply: replies.undoChangedSince(result.page.title),
