@@ -6,10 +6,13 @@ import type { OwnerLiveStreams } from '../../camera-sources/interfaces';
 import type {
   AnswerQuestionInput,
   AskQuestionInput,
+  AttachPagesResult,
+  AttachPagesWrite,
   AttachResult,
   AttachWrite,
   AttachedPage,
   CoachGame,
+  CoachTeamPage,
   BeginCommandInput,
   CoachTextCommandStatus,
   CoachTextConsentInput,
@@ -33,6 +36,7 @@ import type {
   IKeywordLookup,
   ILiveLookup,
   NewPhoneLinkInput,
+  PageTarget,
   PreviousCommand,
   SetCodeInput,
   UndoResult,
@@ -595,10 +599,17 @@ export interface StoredPage {
   pinnedAt: Date | null;
 }
 
+export interface StoredTeam {
+  team: CoachTeamPage;
+  ownerAccountId: string;
+}
+
 export interface StoredChange {
   commandId: string;
   ownerAccountId: string;
   eventId: string;
+  /** Set for a change on a team page; `eventId` then holds the team id. */
+  team?: boolean;
   previousUrl: string | null;
   previousPinnedAt: Date | null;
   newUrl: string;
@@ -611,6 +622,7 @@ const HOUR = 60 * 60 * 1000;
 /** The account's pages, and the guarded write on them, in memory. */
 export class FakePages implements IGameReader, IAttachWriter {
   readonly pages = new Map<string, StoredPage>();
+  readonly teams = new Map<string, StoredTeam>();
   readonly changes: StoredChange[] = [];
   /** Runs inside the write, before the page changes, e.g. to move the clock. */
   duringWrite: (() => void) | null = null;
@@ -636,6 +648,95 @@ export class FakePages implements IGameReader, IAttachWriter {
     };
     this.pages.set(game.eventId, page);
     return page;
+  }
+
+  addTeam(ownerAccountId: string, team: Partial<CoachTeamPage> & { directStreamId: string }): StoredTeam {
+    const stored: StoredTeam = {
+      team: { title: 'Diablos', slug: 'diablos', streamUrl: null, ...team },
+      ownerAccountId,
+    };
+    this.teams.set(team.directStreamId, stored);
+    return stored;
+  }
+
+  listTeamPages(ownerAccountId: string, limit: number): Promise<CoachTeamPage[]> {
+    return Promise.resolve(
+      [...this.teams.values()]
+        .filter((stored) => stored.ownerAccountId === ownerAccountId)
+        .map((stored) => ({ ...stored.team }))
+        .slice(0, limit)
+    );
+  }
+
+  /** The page behind a target, with a getter and setter for its URL. Null when it is not the account's. */
+  private target(
+    target: PageTarget,
+    ownerAccountId: string
+  ): { page: AttachedPage; url: string | null; pinnedAt: Date | null; set: (url: string | null, pinnedAt: Date | null) => void } | null {
+    if (target.kind === 'event') {
+      const page = this.pages.get(target.id);
+      if (!page || !page.active || page.ownerAccountId !== ownerAccountId) return null;
+      return {
+        page: this.pageOf(page),
+        url: page.game.streamUrl,
+        pinnedAt: page.pinnedAt,
+        set: (url, pinnedAt) => {
+          page.game.streamUrl = url;
+          page.pinnedAt = pinnedAt;
+        },
+      };
+    }
+    const stored = this.teams.get(target.id);
+    if (!stored || stored.ownerAccountId !== ownerAccountId) return null;
+    return {
+      page: { title: `${stored.team.title} team page`, parentSlug: stored.team.slug, eventSlug: null },
+      url: stored.team.streamUrl,
+      pinnedAt: null,
+      set: (url) => {
+        stored.team.streamUrl = url;
+      },
+    };
+  }
+
+  async attachPages(input: AttachPagesWrite): Promise<AttachPagesResult> {
+    if (this.nowMs() >= input.deadlineAtMs) {
+      return { kind: 'late' };
+    }
+    if (input.pendingId) {
+      const won = await this.conversations.answer(input.phoneE164, { pendingId: input.pendingId, now: input.now });
+      if (!won) {
+        return { kind: 'question_closed' };
+      }
+    }
+    const read = input.pages.map((target) => ({ target, found: this.target(target, input.ownerAccountId) }));
+    if (read.some((entry) => !entry.found)) {
+      return { kind: 'not_found' };
+    }
+    const found = read.map((entry) => ({ target: entry.target, ...entry.found! }));
+    const toChange = found.filter((entry) => entry.url !== input.streamUrl);
+    const same = found.filter((entry) => entry.url === input.streamUrl).map((entry) => entry.page);
+    if (toChange.length === 0) {
+      return { kind: 'same', pages: same };
+    }
+    this.duringWrite?.();
+    if (this.nowMs() >= input.deadlineAtMs) {
+      return { kind: 'late' };
+    }
+    for (const entry of toChange) {
+      this.changes.push({
+        commandId: input.commandId,
+        ownerAccountId: input.ownerAccountId,
+        eventId: entry.target.id,
+        team: entry.target.kind === 'team',
+        previousUrl: entry.url,
+        previousPinnedAt: entry.pinnedAt,
+        newUrl: input.streamUrl,
+        at: input.now,
+        undone: false,
+      });
+      entry.set(input.streamUrl, input.now);
+    }
+    return { kind: 'attached', changed: toChange.map((entry) => entry.page), same };
   }
 
   private ofAccount(ownerAccountId: string): CoachGame[] {
@@ -721,6 +822,26 @@ export class FakePages implements IGameReader, IAttachWriter {
     const last = this.changes
       .filter((c) => c.ownerAccountId === input.ownerAccountId && input.now.getTime() - c.at.getTime() <= 30 * 60 * 1000)
       .at(-1);
+    const group = last ? this.changes.filter((c) => c.commandId === last.commandId) : [];
+    if (last && (group.length > 1 || last.team)) {
+      if (last.undone) {
+        return Promise.resolve({ kind: 'nothing' });
+      }
+      const undone: AttachedPage[] = [];
+      const changed: AttachedPage[] = [];
+      for (const change of group) {
+        const found = this.target({ kind: change.team ? 'team' : 'event', id: change.eventId }, input.ownerAccountId);
+        if (!found) continue;
+        if (found.url !== change.newUrl) {
+          changed.push(found.page);
+          continue;
+        }
+        found.set(change.previousUrl, change.previousPinnedAt);
+        change.undone = true;
+        undone.push(found.page);
+      }
+      return Promise.resolve({ kind: 'undone_pages', undone, changed });
+    }
     const page = last ? this.pages.get(last.eventId) : undefined;
     if (!last || last.undone || !page) {
       return Promise.resolve({ kind: 'nothing' });

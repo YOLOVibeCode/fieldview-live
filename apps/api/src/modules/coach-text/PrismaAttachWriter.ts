@@ -10,16 +10,25 @@
  *
  * The deadline is checked before the transaction and again before the page
  * write, so no change goes out with a reply the coach will never see.
+ *
+ * `attachPages` does the same for up to five pages at once, game pages and team
+ * pages mixed, all or nothing. What each page showed before is kept on the log
+ * row's `args.pages`, so one UNDO puts them all back; a page someone changed
+ * since is left alone and named in the reply.
  */
 
 import { Prisma, type PrismaClient } from '@prisma/client';
+import { z } from 'zod';
 
 import { UNDO_WINDOW_MS } from './config';
 import type {
+  AttachPagesResult,
+  AttachPagesWrite,
   AttachResult,
   AttachWrite,
   AttachedPage,
   IAttachWriter,
+  PageTarget,
   UndoResult,
   UndoWrite,
 } from './interfaces';
@@ -37,9 +46,27 @@ const PAGE_SELECT = {
 
 type PageRow = Prisma.DirectStreamEventGetPayload<{ select: typeof PAGE_SELECT }>;
 
+/** What one page of a several-page change showed before it, kept for UNDO. */
+const SavedPageSchema = z.object({
+  kind: z.enum(['event', 'team']),
+  id: z.string().uuid(),
+  previousStreamUrl: z.string().nullable(),
+  previousPinnedAt: z.string().datetime().nullable(),
+});
+const SavedPagesSchema = z.object({ pages: z.array(SavedPageSchema).min(1).max(5) });
+type SavedPage = z.infer<typeof SavedPageSchema>;
+
+/** A page as read inside the transaction, with what the write must compare against. */
+interface ReadPage {
+  target: PageTarget;
+  page: AttachedPage;
+  streamUrl: string | null;
+  pinnedAt: Date | null;
+}
+
 /** Thrown inside a transaction to roll it back; mapped to a result outside. */
 class Stop extends Error {
-  constructor(readonly result: AttachResult | UndoResult) {
+  constructor(readonly result: AttachResult | UndoResult | AttachPagesResult) {
     super(result.kind);
   }
 }
@@ -126,6 +153,80 @@ export class PrismaAttachWriter implements IAttachWriter {
     }
   }
 
+  async attachPages(input: AttachPagesWrite): Promise<AttachPagesResult> {
+    if (this.nowMs() >= input.deadlineAtMs) {
+      return { kind: 'late' };
+    }
+    try {
+      return await this.prisma.$transaction(async (tx): Promise<AttachPagesResult> => {
+        if (input.pendingId) {
+          const consumed = await tx.coachTextPhone.updateMany({
+            where: { phoneE164: input.phoneE164, pendingId: input.pendingId, pendingExpiresAt: { gt: input.now } },
+            data: { pendingId: null, pendingQuestion: Prisma.DbNull, pendingExpiresAt: null },
+          });
+          if (consumed.count !== 1) {
+            return { kind: 'question_closed' };
+          }
+        }
+        const read: ReadPage[] = [];
+        for (const target of input.pages) {
+          const found = await readPage(tx, target, input.ownerAccountId, true);
+          if (!found) {
+            return { kind: 'not_found' };
+          }
+          read.push(found);
+        }
+        const toChange = read.filter((entry) => entry.streamUrl !== input.streamUrl);
+        const same = read.filter((entry) => entry.streamUrl === input.streamUrl).map((entry) => entry.page);
+        if (toChange.length === 0) {
+          return { kind: 'same', pages: same };
+        }
+        const saved: SavedPage[] = toChange.map((entry) => ({
+          kind: entry.target.kind,
+          id: entry.target.id,
+          previousStreamUrl: entry.streamUrl,
+          previousPinnedAt: entry.pinnedAt ? entry.pinnedAt.toISOString() : null,
+        }));
+        const firstEvent = toChange.find((entry) => entry.target.kind === 'event');
+        await tx.coachTextCommand.update({
+          where: { id: input.commandId },
+          data: {
+            action: 'attach',
+            status: 'done',
+            reason: 'attached',
+            ownerUserId: input.ownerUserId,
+            ownerAccountId: input.ownerAccountId,
+            targetEventId: firstEvent ? firstEvent.target.id : null,
+            previousStreamUrl: toChange[0].streamUrl,
+            previousPinnedAt: toChange[0].pinnedAt,
+            newStreamUrl: input.streamUrl,
+            args: { pages: saved },
+          },
+        });
+        if (this.nowMs() >= input.deadlineAtMs) {
+          throw new Stop({ kind: 'late' });
+        }
+        for (const entry of toChange) {
+          const count = await writePage(tx, entry.target, input.ownerAccountId, {
+            expectUrl: entry.streamUrl,
+            streamUrl: input.streamUrl,
+            pinnedAt: input.now,
+            activeOnly: true,
+          });
+          if (count !== 1) {
+            throw new Stop({ kind: 'changed' });
+          }
+        }
+        return { kind: 'attached', changed: toChange.map((entry) => entry.page), same };
+      }, TRANSACTION_OPTIONS);
+    } catch (error) {
+      if (error instanceof Stop) {
+        return error.result as AttachPagesResult;
+      }
+      throw error;
+    }
+  }
+
   async undo(input: UndoWrite): Promise<UndoResult> {
     if (this.nowMs() >= input.deadlineAtMs) {
       return { kind: 'late' };
@@ -143,13 +244,21 @@ export class PrismaAttachWriter implements IAttachWriter {
           select: {
             id: true,
             reason: true,
+            args: true,
             targetEventId: true,
             previousStreamUrl: true,
             previousPinnedAt: true,
             newStreamUrl: true,
           },
         });
-        if (!last || last.reason !== 'attached' || !last.targetEventId || !last.newStreamUrl) {
+        if (!last || last.reason !== 'attached' || !last.newStreamUrl) {
+          return { kind: 'nothing' };
+        }
+        const several = SavedPagesSchema.safeParse(last.args);
+        if (several.success) {
+          return this.undoPages(tx, input, { id: last.id, newStreamUrl: last.newStreamUrl }, several.data.pages);
+        }
+        if (!last.targetEventId) {
           return { kind: 'nothing' };
         }
 
@@ -208,4 +317,110 @@ export class PrismaAttachWriter implements IAttachWriter {
       throw error;
     }
   }
+
+  /** UNDO of a several-page change: each page the bot wrote is put back; a page changed since is left alone. */
+  private async undoPages(
+    tx: Prisma.TransactionClient,
+    input: UndoWrite,
+    last: { id: string; newStreamUrl: string },
+    pages: SavedPage[]
+  ): Promise<UndoResult> {
+    const claimed = await tx.coachTextCommand.updateMany({
+      where: { id: last.id, reason: 'attached' },
+      data: { reason: 'undone' },
+    });
+    if (claimed.count !== 1) {
+      return { kind: 'nothing' };
+    }
+    await tx.coachTextCommand.update({
+      where: { id: input.commandId },
+      data: {
+        action: 'undo',
+        ownerUserId: input.ownerUserId,
+        ownerAccountId: input.ownerAccountId,
+        previousStreamUrl: last.newStreamUrl,
+        newStreamUrl: pages[0].previousStreamUrl,
+        args: { undoOf: last.id, pages },
+      },
+    });
+    if (this.nowMs() >= input.deadlineAtMs) {
+      throw new Stop({ kind: 'late' });
+    }
+    const undone: AttachedPage[] = [];
+    const changed: AttachedPage[] = [];
+    for (const saved of pages) {
+      const target: PageTarget = { kind: saved.kind, id: saved.id };
+      const found = await readPage(tx, target, input.ownerAccountId, false);
+      if (!found) {
+        continue;
+      }
+      const count = await writePage(tx, target, input.ownerAccountId, {
+        expectUrl: last.newStreamUrl,
+        streamUrl: saved.previousStreamUrl,
+        pinnedAt: saved.previousPinnedAt ? new Date(saved.previousPinnedAt) : null,
+        activeOnly: false,
+      });
+      (count === 1 ? undone : changed).push(found.page);
+    }
+    if (undone.length === 0) {
+      if (changed.length === 0) {
+        return { kind: 'nothing' };
+      }
+      // Nothing was put back: roll the claim back too, so the log stays true.
+      throw new Stop({ kind: 'undone_pages', undone, changed });
+    }
+    return { kind: 'undone_pages', undone, changed };
+  }
+}
+
+/** One page of the account, game or team, with what it shows now. Null when it is not the account's. */
+async function readPage(
+  tx: Prisma.TransactionClient,
+  target: PageTarget,
+  ownerAccountId: string,
+  activeOnly: boolean
+): Promise<ReadPage | null> {
+  if (target.kind === 'event') {
+    const row = await tx.directStreamEvent.findFirst({
+      where: {
+        id: target.id,
+        ...(activeOnly ? { status: 'active', directStream: { ownerAccountId, status: 'active' } } : { directStream: { ownerAccountId } }),
+      },
+      select: PAGE_SELECT,
+    });
+    return row ? { target, page: pageOf(row), streamUrl: row.streamUrl, pinnedAt: row.streamUrlPinnedAt } : null;
+  }
+  const team = await tx.directStream.findFirst({
+    where: { id: target.id, ownerAccountId, ...(activeOnly ? { status: 'active' } : {}) },
+    select: { title: true, slug: true, streamUrl: true },
+  });
+  return team
+    ? { target, page: { title: `${team.title} team page`, parentSlug: team.slug, eventSlug: null }, streamUrl: team.streamUrl, pinnedAt: null }
+    : null;
+}
+
+/** A compare-and-swap on one page's URL, scoped to the account. Returns the rows written: 1 or 0. */
+async function writePage(
+  tx: Prisma.TransactionClient,
+  target: PageTarget,
+  ownerAccountId: string,
+  change: { expectUrl: string | null; streamUrl: string | null; pinnedAt: Date | null; activeOnly: boolean }
+): Promise<number> {
+  if (target.kind === 'event') {
+    const written = await tx.directStreamEvent.updateMany({
+      where: {
+        id: target.id,
+        streamUrl: change.expectUrl,
+        ...(change.activeOnly ? { status: 'active' } : {}),
+        directStream: { ownerAccountId },
+      },
+      data: { streamUrl: change.streamUrl, streamUrlPinnedAt: change.pinnedAt },
+    });
+    return written.count;
+  }
+  const written = await tx.directStream.updateMany({
+    where: { id: target.id, ownerAccountId, streamUrl: change.expectUrl, ...(change.activeOnly ? { status: 'active' } : {}) },
+    data: { streamUrl: change.streamUrl },
+  });
+  return written.count;
 }

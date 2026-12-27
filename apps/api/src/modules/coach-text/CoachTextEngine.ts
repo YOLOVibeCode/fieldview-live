@@ -515,7 +515,7 @@ export class CoachTextEngine implements ICoachTextEngine {
         outcome = await runGames(deps, ctx);
         break;
       case 'attach':
-        outcome = await runAttach(deps, ctx);
+        outcome = await runAttach(deps, ctx, intent.targets);
         break;
       case 'undo':
         outcome = await runUndo(deps, ctx);
@@ -721,13 +721,8 @@ export class CoachTextEngine implements ICoachTextEngine {
     let outcome: CommandOutcome | null = null;
     if (question.kind === PICK_GAME && option.eventId) {
       outcome = await answerGame(deps, ctx, { ...option, eventId: option.eventId }, context.data);
-    } else if (question.kind === PICK_STREAM && option.streamUrl && context.data.eventId) {
-      outcome = await answerStream(
-        deps,
-        ctx,
-        { ...option, streamUrl: option.streamUrl },
-        { ...context.data, eventId: context.data.eventId }
-      );
+    } else if (question.kind === PICK_STREAM && option.streamUrl && (context.data.eventId || context.data.pages)) {
+      outcome = await answerStream(deps, ctx, { ...option, streamUrl: option.streamUrl }, context.data);
     }
     if (!outcome) {
       return { outcome: { reply: replies.noOpenQuestion(), status: 'rejected', reason: 'no_question', action: 'answer' } };
