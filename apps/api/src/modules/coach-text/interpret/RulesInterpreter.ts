@@ -12,12 +12,16 @@
  *      dictation writes Veo.
  *   3. A create form (a create verb directly followed by a page noun) in the same
  *      text as an attach form makes the attach also offer a new page.
+ *   4. An attach form also reads which pages it names: "both", "all", "every" or
+ *      "each"; "team page"; and the words left over once the command words are
+ *      taken out, grouped on "and", "&", "+" or a comma ("the JV and JV2 games",
+ *      "the Riverside JV game"). A word no page has is ignored later, never guessed.
  *
  * A create form on its own, and anything else, is not understood. Creating a
  * page by text comes in a later update.
  */
 
-import type { ICommandInterpreter, Intent } from '../interfaces';
+import type { AttachTargets, ICommandInterpreter, Intent } from '../interfaces';
 
 const EXACT: Record<string, Intent> = {
   MENU: { action: 'menu' },
@@ -73,6 +77,26 @@ const PAGE_NOUNS = new Set(['game', 'games', 'page', 'pages', 'event', 'events']
 /** Words allowed between a create verb and its noun: "create a page", "add a new game". */
 const FILLERS = new Set(['a', 'an', 'the', 'new', 'another']);
 
+/** Words that say "every page that matches". */
+const MANY_WORDS = new Set(['both', 'all', 'every', 'each', 'everything']);
+/** Words that split the names into groups. */
+const GROUP_SPLITTERS = new Set(['and', 'plus']);
+/** Words that are never part of a page name. */
+const NOT_NAMES = new Set([
+  ...ATTACH_VERBS,
+  ...CREATE_VERBS,
+  ...PAGE_NOUNS,
+  ...FILLERS,
+  ...MANY_WORDS,
+  'veos', 'team', 'teams', 'match', 'matches', 'on', 'onto', 'to', 'into', 'in', 'at', 'for', 'of', 'from',
+  'with', 'my', 'our', 'your', 'this', 'that', 'these', 'those', 'it', 'its', 'them', 'they', 'now', 'live',
+  'current', 'currently', 'running', 'playing', 'today', 'tonight', 'please', 'pls', 'too', 'also', 'up',
+  'over', 'latest', 'vs', 'v', 'versus', 'is', 'are', 'be', 'can', 'could', 'you', 'i', 'we', 'want', 'need',
+  'go', 'going', 'one', 'ones', 'so', 'just', 'other', 'same', 'right', 'there', 'here', 'then', 'active',
+  'thats', 'whats', 'which', 'whatever', 'what', 'started', 'starting', 'happening', 'game', 'cam', 'cams', 'link',
+  'links', 'url', 'urls', 'hey', 'hi', 'thanks', 'thank', 'ok', 'okay', 'make', 'sure', 'get', 'let', 'lets',
+]);
+
 /** The text the rules read: one line, upper case, straight quotes, no end punctuation. */
 export function normalizeText(body: string): string {
   return body
@@ -124,6 +148,34 @@ function hasCreateForm(words: string[]): boolean {
   return false;
 }
 
+/** Which pages an attach text names, or undefined when it names none. */
+export function readTargets(normalized: string): AttachTargets | undefined {
+  const words = normalized
+    .toLowerCase()
+    .replace(/'/g, '')
+    .replace(/[,&+]/g, ' and ')
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 0);
+  const many = words.some((word) => MANY_WORDS.has(word));
+  const team = words.includes('team') || words.includes('teams');
+  const groups: string[][] = [];
+  let current: string[] = [];
+  for (const word of words) {
+    if (GROUP_SPLITTERS.has(word)) {
+      if (current.length > 0) groups.push(current);
+      current = [];
+    } else if (!NOT_NAMES.has(word) && !isStreamWord(word)) {
+      current.push(word);
+    }
+  }
+  if (current.length > 0) groups.push(current);
+  const kept = groups.slice(0, 5).map((group) => group.slice(0, 8).map((word) => word.slice(0, 40)));
+  if (!many && !team && kept.length === 0) {
+    return undefined;
+  }
+  return { many, groups: kept, team };
+}
+
 /** The rules on their own, for tests and for the engine. */
 export function readRules(body: string): Intent | null {
   const normalized = normalizeText(body);
@@ -136,7 +188,10 @@ export function readRules(body: string): Intent | null {
   }
   const words = wordsOf(normalized);
   if (hasAttachForm(words)) {
-    return { action: 'attach', offerNewPage: hasCreateForm(words) };
+    const targets = readTargets(normalized);
+    return targets
+      ? { action: 'attach', offerNewPage: hasCreateForm(words), targets }
+      : { action: 'attach', offerNewPage: hasCreateForm(words) };
   }
   return null;
 }

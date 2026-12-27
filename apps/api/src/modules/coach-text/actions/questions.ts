@@ -18,7 +18,17 @@ export const IntentSchema: z.ZodType<Intent> = z.discriminatedUnion('action', [
   z.object({ action: z.literal('menu') }),
   z.object({ action: z.literal('live') }),
   z.object({ action: z.literal('games') }),
-  z.object({ action: z.literal('attach'), offerNewPage: z.boolean() }),
+  z.object({
+    action: z.literal('attach'),
+    offerNewPage: z.boolean(),
+    targets: z
+      .object({
+        many: z.boolean(),
+        groups: z.array(z.array(z.string().max(40)).max(8)).max(5),
+        team: z.boolean(),
+      })
+      .optional(),
+  }),
   z.object({ action: z.literal('undo') }),
   z.object({ action: z.literal('unlink') }),
 ]);
@@ -47,5 +57,11 @@ export const AttachContextSchema = z.object({
   eventId: z.string().uuid().optional(),
   /** pick_stream: that game's title, for the reply. */
   gameTitle: z.string().max(300).optional(),
+  /** pick_stream for several pages at once: every page the stream goes on. */
+  pages: z
+    .array(z.object({ kind: z.enum(['event', 'team']), id: z.string().uuid() }))
+    .min(1)
+    .max(5)
+    .optional(),
 });
 export type AttachContext = z.infer<typeof AttachContextSchema>;

@@ -9,7 +9,8 @@ export const COACH_TEXT_COMMANDS: readonly CoachTextCommandHelp[] = [
   { word: 'GAMES', description: 'Your game pages on now and in the next 24 hours, up to five.' },
   {
     word: 'ATTACH',
-    description: 'Puts the live stream on your game, or asks which one. A sentence works too, such as "add the stream to the game".',
+    description:
+      'Puts the live stream on your game, or asks which. Sentences work, and can name pages: "put the stream on the JV and JV2 games", "all the Riverside games", "the team page".',
   },
   { word: 'UNDO', description: 'Puts back the last change made by text on your account, within 30 minutes.' },
   { word: 'ACCOUNT', description: 'For a phone on several accounts: chooses the account it texts for.' },
