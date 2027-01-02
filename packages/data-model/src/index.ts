@@ -7,3 +7,4 @@ export * from './utils/index';
 export * from './sports/index';
 export * from './sms/index';
 export * from './legal/index';
+export * from './walkthroughs/index';

@@ -127,24 +127,13 @@ describe('VidstackPlayer tap for sound', () => {
     playerState.volume = 1;
   });
 
-  const startPlaying = (): void => {
-    act(() => {
-      latestPlayerProps.onPlaying?.();
-    });
-  };
-
-  it('shows Tap for sound once the muted stream plays', () => {
+  it('shows Tap for sound while the stream is muted', () => {
     render(<VidstackPlayer src="https://example.com/live.m3u8" />);
-    expect(screen.queryByTestId('btn-tap-for-sound')).toBeNull();
-
-    startPlaying();
-
     expect(screen.getByTestId('btn-tap-for-sound')).toBeInTheDocument();
   });
 
   it('turns sound on with one tap and hides the button', () => {
     render(<VidstackPlayer src="https://example.com/live.m3u8" />);
-    startPlaying();
 
     fireEvent.click(screen.getByTestId('btn-tap-for-sound'));
 
@@ -154,7 +143,6 @@ describe('VidstackPlayer tap for sound', () => {
 
   it('hides the button when sound is turned on from the player controls', () => {
     render(<VidstackPlayer src="https://example.com/live.m3u8" />);
-    startPlaying();
 
     act(() => {
       latestPlayerProps.onVolumeChange?.({ muted: false, volume: 1 });

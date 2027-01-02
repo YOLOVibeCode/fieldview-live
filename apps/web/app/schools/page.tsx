@@ -6,7 +6,7 @@ import { PublicHeader } from '@/components/PublicHeader';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { fetchPlatformFeeBps } from '@/lib/platform-fee';
 
-import { pageMetadata } from '../../lib/seo';
+import { COACHES_PATH, pageMetadata } from '../../lib/seo';
 
 const SCHOOLS_TITLE = 'Live Stream School Games for Parents';
 const SCHOOLS_DESCRIPTION =
@@ -60,9 +60,19 @@ export default async function SchoolsPage() {
                   Copy the game link and send it (text, email, or a school note).
                 </li>
                 <li className="px-3 py-2.5" data-testid="step-parents-watch">
-                  Parents open the link, put in a name and email, and watch.
+                  Parents open the link and watch. A free game needs no sign-up.
                 </li>
               </ol>
+              <p className="mt-3 text-sm sm:text-base">
+                <Link
+                  href={COACHES_PATH}
+                  className="font-medium underline underline-offset-4"
+                  data-testid="link-schools-coaches"
+                >
+                  Practice a game day first
+                </Link>
+                , with no account.
+              </p>
             </section>
 
             <section className="space-y-2 text-sm sm:text-base text-muted-foreground" aria-labelledby="heading-schools-pay">

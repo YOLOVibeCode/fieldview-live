@@ -1,6 +1,8 @@
 import Link from 'next/link';
 
-/** Wordmark + owner login for public marketing pages. */
+import { COACHES_PATH } from '../lib/seo';
+
+/** Wordmark, coach practice runs and owner login for public marketing pages. */
 export function PublicHeader() {
   return (
     <header
@@ -15,13 +17,22 @@ export function PublicHeader() {
         >
           FieldView<span className="text-primary">.Live</span>
         </Link>
-        <Link
-          href="/owners/login"
-          className="text-sm font-medium text-muted-foreground hover:text-foreground"
-          data-testid="link-owner-login"
-        >
-          Owner Login
-        </Link>
+        <nav className="flex items-center gap-5" aria-label="Main">
+          <Link
+            href={COACHES_PATH}
+            className="text-sm font-medium text-muted-foreground hover:text-foreground"
+            data-testid="link-public-coaches"
+          >
+            Coaches
+          </Link>
+          <Link
+            href="/owners/login"
+            className="text-sm font-medium text-muted-foreground hover:text-foreground"
+            data-testid="link-owner-login"
+          >
+            Owner Login
+          </Link>
+        </nav>
       </div>
     </header>
   );

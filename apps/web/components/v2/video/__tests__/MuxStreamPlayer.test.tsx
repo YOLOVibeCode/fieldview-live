@@ -127,24 +127,13 @@ describe('MuxStreamPlayer tap for sound', () => {
     soundState.volume = 1;
   });
 
-  const startPlaying = (): void => {
-    act(() => {
-      latestMuxProps.onPlaying?.(new Event('playing'));
-    });
-  };
-
-  it('shows Tap for sound once the muted stream plays', () => {
+  it('shows Tap for sound while the stream is muted', () => {
     render(<MuxStreamPlayer playbackId="pid" streamType="live" />);
-    expect(screen.queryByTestId('btn-tap-for-sound')).toBeNull();
-
-    startPlaying();
-
     expect(screen.getByTestId('btn-tap-for-sound')).toBeInTheDocument();
   });
 
   it('turns sound on with one tap and hides the button', () => {
     render(<MuxStreamPlayer playbackId="pid" streamType="live" />);
-    startPlaying();
 
     fireEvent.click(screen.getByTestId('btn-tap-for-sound'));
 
@@ -154,10 +143,9 @@ describe('MuxStreamPlayer tap for sound', () => {
 
   it('hides the button when sound is turned on from the player controls', () => {
     render(<MuxStreamPlayer playbackId="pid" streamType="live" />);
-    startPlaying();
 
     act(() => {
-      latestMuxProps.onVolumeChange?.({ target: { muted: false, volume: 1 } } as unknown as Event);
+      latestMuxProps.onVolumeChange?.({ target: { muted: false } } as unknown as Event);
     });
 
     expect(screen.queryByTestId('btn-tap-for-sound')).toBeNull();
@@ -165,8 +153,6 @@ describe('MuxStreamPlayer tap for sound', () => {
 
   it('never shows for a stream that starts with sound', () => {
     render(<MuxStreamPlayer playbackId="pid" streamType="live" muted={false} />);
-    startPlaying();
-
     expect(screen.queryByTestId('btn-tap-for-sound')).toBeNull();
   });
 });

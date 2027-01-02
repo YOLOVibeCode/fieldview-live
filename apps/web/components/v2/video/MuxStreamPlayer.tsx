@@ -16,7 +16,7 @@
 import { useRef, useState, useCallback, type Ref } from 'react';
 import MuxPlayer from '@mux/mux-player-react';
 
-import { TapForSoundButton, turnSoundOn, useSoundPrompt } from './TapForSound';
+import { TapForSoundButton } from './TapForSound';
 import type { PlayerStatus } from './VidstackPlayer';
 import { GoLiveButton } from './GoLiveButton';
 import { SeekOverlay } from './SeekOverlay';
@@ -90,8 +90,8 @@ export function MuxStreamPlayer({
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const readyRef = useRef(false);
-  const sound = useSoundPrompt(muted);
-  const { markPlaying, noteVolume, markHeard } = sound;
+  // On until sound is on once; muting again later does not bring it back.
+  const [showTapForSound, setShowTapForSound] = useState(muted);
 
   const syncSeekableFromMedia = useCallback((el: HTMLMediaElement) => {
     mediaRef.current = el;
@@ -113,21 +113,16 @@ export function MuxStreamPlayer({
     readyRef.current = true;
     onStatusChange?.('playing');
     setIsPaused(false);
-    markPlaying();
-  }, [onStatusChange, markPlaying]);
+  }, [onStatusChange]);
 
-  const handleVolumeChange = useCallback(
-    (evt: Event) => {
-      const el = evt.target as HTMLMediaElement;
-      noteVolume(el.muted, el.volume);
-    },
-    [noteVolume]
-  );
+  const handleVolumeChange = useCallback((evt: Event) => {
+    if (!(evt.target as HTMLMediaElement).muted) setShowTapForSound(false);
+  }, []);
 
   const handleTapForSound = useCallback(() => {
-    turnSoundOn(playerRef.current);
-    markHeard();
-  }, [markHeard]);
+    if (playerRef.current) playerRef.current.muted = false;
+    setShowTapForSound(false);
+  }, []);
 
   const handlePause = useCallback(() => {
     setIsPaused(true);
@@ -247,7 +242,7 @@ export function MuxStreamPlayer({
         isPaused={isPaused}
       />
       <GoLiveButton visible={showGoLive} onClick={handleGoLive} />
-      <TapForSoundButton visible={sound.visible} onTap={handleTapForSound} />
+      {showTapForSound && <TapForSoundButton onTap={handleTapForSound} />}
     </div>
   );
 }

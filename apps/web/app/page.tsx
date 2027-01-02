@@ -5,6 +5,7 @@ import { OperatedBy } from '@/components/OperatedBy';
 import { PublicHeader } from '@/components/PublicHeader';
 
 import {
+  COACHES_PATH,
   GUIDE_PATH,
   SEO_DESCRIPTION,
   SEO_TITLE,
@@ -50,13 +51,22 @@ export default function HomePage() {
             >
               Get Started
             </Link>
-            <Link
-              href="/schools"
-              className="text-sm sm:text-base font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
-              data-testid="link-for-schools"
-            >
-              For schools
-            </Link>
+            <div className="flex flex-wrap justify-center gap-x-6 gap-y-3">
+              <Link
+                href={COACHES_PATH}
+                className="text-sm sm:text-base font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                data-testid="link-for-coaches"
+              >
+                Coaches: practice a game day
+              </Link>
+              <Link
+                href="/schools"
+                className="text-sm sm:text-base font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                data-testid="link-for-schools"
+              >
+                For schools
+              </Link>
+            </div>
           </div>
 
           <section
@@ -73,7 +83,7 @@ export default function HomePage() {
               </li>
               <li>Connect your Veo camera, or add an HLS stream address from another setup.</li>
               <li>Add the game (opponent, date, home or away) and send the link by text, email, or a school note.</li>
-              <li>Parents open the link, put in a name and email, and watch live on a phone or computer.</li>
+              <li>Parents open the link and watch live on a phone or computer. A free game needs no sign-up.</li>
             </ol>
             <h3 className="font-semibold text-foreground">Free games or paid games</h3>
             <p data-testid="text-home-free-or-paid">

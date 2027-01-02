@@ -36,7 +36,7 @@ import {
 } from '@/lib/v2/live-seek';
 
 import { SeekOverlay } from './SeekOverlay';
-import { TapForSoundButton, turnSoundOn, useSoundPrompt } from './TapForSound';
+import { TapForSoundButton } from './TapForSound';
 import { VidstackGoLiveButton } from './VidstackGoLiveButton';
 
 export type PlayerStatus = 'loading' | 'playing' | 'offline' | 'error';
@@ -80,8 +80,8 @@ export function VidstackPlayer({
   const playerRef = externalRef ?? internalRef;
   const [isPaused, setIsPaused] = useState(false);
   const readyRef = useRef(false);
-  const sound = useSoundPrompt(muted);
-  const { markPlaying, noteVolume, markHeard } = sound;
+  // On until sound is on once; muting again later does not bring it back.
+  const [showTapForSound, setShowTapForSound] = useState(muted);
 
   useEffect(() => {
     readyRef.current = false;
@@ -103,13 +103,12 @@ export function VidstackPlayer({
   const handlePlaying = useCallback(() => {
     onStatusChange?.('playing');
     setIsPaused(false);
-    markPlaying();
-  }, [onStatusChange, markPlaying]);
+  }, [onStatusChange]);
 
   const handleTapForSound = useCallback(() => {
-    turnSoundOn(playerRef.current);
-    markHeard();
-  }, [playerRef, markHeard]);
+    if (playerRef.current) playerRef.current.muted = false;
+    setShowTapForSound(false);
+  }, [playerRef]);
 
   const handlePause = useCallback(() => {
     setIsPaused(true);
@@ -180,7 +179,9 @@ export function VidstackPlayer({
       onError={handleError}
       onPlaying={handlePlaying}
       onPause={handlePause}
-      onVolumeChange={(detail) => noteVolume(detail.muted, detail.volume)}
+      onVolumeChange={(detail) => {
+        if (!detail.muted) setShowTapForSound(false);
+      }}
       onTimeUpdate={(detail) => onTimeUpdate?.(detail.currentTime)}
       onDurationChange={(detail) => onDurationChange?.(detail)}
       className={className}
@@ -213,7 +214,7 @@ export function VidstackPlayer({
       />
 
       <VidstackGoLiveButton />
-      <TapForSoundButton visible={sound.visible} onTap={handleTapForSound} />
+      {showTapForSound && <TapForSoundButton onTap={handleTapForSound} />}
       {children}
     </MediaPlayer>
   );

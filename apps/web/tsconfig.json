@@ -31,7 +31,6 @@
     "**/*.spec.ts",
     "__tests__/e2e/**",
     "app/demo/**",
-    "app/demo-complete/**",
     "app/test/**"
   ]
 }
