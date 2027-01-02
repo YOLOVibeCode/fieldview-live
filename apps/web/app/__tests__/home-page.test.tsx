@@ -56,6 +56,20 @@ describe('HomePage', () => {
     expect(screen.getByTestId('link-owner-register')).toHaveAttribute('href', '/owners/register');
   });
 
+  it('links coaches to the practice runs, from the header and the page', () => {
+    render(<HomePage />);
+
+    expect(screen.getByTestId('link-public-coaches')).toHaveAttribute('href', '/coaches');
+    expect(screen.getByTestId('link-for-coaches')).toHaveAttribute('href', '/coaches');
+  });
+
+  it('does not say a free game needs a sign-up', () => {
+    render(<HomePage />);
+
+    expect(screen.getByTestId('list-how-it-works')).toHaveTextContent(/free game needs no sign-up/i);
+    expect(screen.getByTestId('list-how-it-works')).not.toHaveTextContent(/name and email/i);
+  });
+
   it('links to the school fundraiser page', () => {
     render(<HomePage />);
 

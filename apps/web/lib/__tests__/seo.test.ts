@@ -4,6 +4,9 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
+  COACHES_DESCRIPTION,
+  COACHES_PATH,
+  COACHES_TITLE,
   CRAWL_EXCEPTIONS,
   GUIDE_DESCRIPTION,
   GUIDE_PATH,
@@ -97,7 +100,9 @@ describe('sitemapFor', () => {
 
   it('only lists pages that exist and that robots.txt does not block', () => {
     for (const p of SITEMAP_PATHS) {
-      const file = p === '/' ? path.join(APP_DIR, 'page.tsx') : path.join(APP_DIR, p, 'page.tsx');
+      // Practice runs share one dynamic page.
+      const folder = p.startsWith(`${COACHES_PATH}/`) ? `${COACHES_PATH}/[demo]` : p;
+      const file = path.join(APP_DIR, folder, 'page.tsx');
       expect(existsSync(file), `${p} has a page`).toBe(true);
       const blocked = NO_CRAWL_PATHS.some((d) => p.startsWith(d)) && !CRAWL_EXCEPTIONS.includes(p);
       expect(blocked, `${p} is not blocked`).toBe(false);
@@ -118,6 +123,8 @@ describe('search snippets', () => {
     expect(SEO_DESCRIPTION.length).toBeGreaterThanOrEqual(70);
     expect(`${GUIDE_TITLE} | ${SITE_NAME}`.length).toBeLessThanOrEqual(60);
     expect(GUIDE_DESCRIPTION.length).toBeLessThanOrEqual(155);
+    expect(`${COACHES_TITLE} | ${SITE_NAME}`.length).toBeLessThanOrEqual(60);
+    expect(COACHES_DESCRIPTION.length).toBeLessThanOrEqual(155);
   });
 
   it('lead with the phrase people search for', () => {
@@ -178,6 +185,9 @@ const TEAM_PAGES = [
 const INDEXABLE_PAGES = [
   '/',
   '/schools',
+  COACHES_PATH,
+  `${COACHES_PATH}/one-game-night`,
+  `${COACHES_PATH}/three-teams-one-camera`,
   GUIDE_PATH,
   '/owners/register',
   '/privacy',

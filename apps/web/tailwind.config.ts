@@ -116,6 +116,10 @@ const config: Config = {
           from: { transform: 'translateY(0)' },
           to: { transform: 'translateY(100%)' },
         },
+        'ball-pass': {
+          '0%, 100%': { transform: 'translate(0, 0)' },
+          '50%': { transform: 'translate(54px, -16px)' },
+        },
       },
       animation: {
         'accordion-down': 'accordion-down 0.15s ease-out',
@@ -126,6 +130,7 @@ const config: Config = {
         'slide-up': 'slide-up 0.2s ease-out',
         'slide-up-full': 'slide-up-full 0.3s cubic-bezier(0.32, 0.72, 0, 1)',
         'slide-down-full': 'slide-down-full 0.3s cubic-bezier(0.32, 0.72, 0, 1)',
+        'ball-pass': 'ball-pass 5s ease-in-out infinite',
       },
     },
   },

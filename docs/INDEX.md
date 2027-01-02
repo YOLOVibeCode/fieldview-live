@@ -182,9 +182,9 @@ Stages 2–5 as six PRs (A–F): files, schema changes, tests first, done criter
 
 *575 words • Updated 1/25/2026*
 
-### [🎬 Demo & Test Pages - Quick Reference](DEMO_PAGES_GUIDE.md)
+### [Demo and test pages](DEMO_PAGES_GUIDE.md)
 
-*956 words • Updated 1/12/2026*
+*274 words • Updated 1/2/2027*
 
 ### [🚂 Deploy to Railway - Quick Start](DEPLOY_TO_RAILWAY.md)
 

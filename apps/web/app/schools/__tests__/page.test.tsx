@@ -31,7 +31,8 @@ describe('SchoolsPage', () => {
     expect(screen.getByTestId('step-connect-veo')).toHaveTextContent(/connect veo/i);
     expect(screen.getByTestId('step-add-game')).toHaveTextContent(/opponent/i);
     expect(screen.getByTestId('step-send-link')).toHaveTextContent(/game link/i);
-    expect(screen.getByTestId('step-parents-watch')).toHaveTextContent(/name and email/i);
+    expect(screen.getByTestId('step-parents-watch')).toHaveTextContent(/free game needs no sign-up/i);
+    expect(screen.getByTestId('link-schools-coaches')).toHaveAttribute('href', '/coaches');
   });
 
   it('sells paid games: how a school charges, who gets the money, and the live platform fee', async () => {
