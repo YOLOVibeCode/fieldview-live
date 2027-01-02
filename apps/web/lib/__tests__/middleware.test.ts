@@ -18,7 +18,7 @@ describe('middleware X-Robots-Tag', () => {
   });
 
   it('leaves the home, schools, guide, sign-up and policy pages indexable', () => {
-    for (const p of ['/', '/schools', '/guides/how-to-live-stream-youth-sports', '/owners/register', '/privacy', '/terms', '/sms']) {
+    for (const p of ['/', '/schools', '/coaches', '/coaches/one-game-night', '/guides/how-to-live-stream-youth-sports', '/owners/register', '/privacy', '/terms', '/sms']) {
       expect(robotsHeader(`https://fieldview.live${p}`), p).toBeNull();
     }
   });

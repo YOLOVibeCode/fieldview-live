@@ -3,7 +3,15 @@ import Link from 'next/link';
 
 import { PublicHeader } from '@/components/PublicHeader';
 
-import { GUIDE_DESCRIPTION, GUIDE_PATH, GUIDE_TITLE, guideJsonLd, jsonLdScript, pageMetadata } from '../../../lib/seo';
+import {
+  COACHES_PATH,
+  GUIDE_DESCRIPTION,
+  GUIDE_PATH,
+  GUIDE_TITLE,
+  guideJsonLd,
+  jsonLdScript,
+  pageMetadata,
+} from '../../../lib/seo';
 
 export const metadata: Metadata = {
   title: GUIDE_TITLE,
@@ -52,7 +60,7 @@ export default function LiveStreamGuidePage() {
               <li>Connect Veo, or add your HLS stream address.</li>
               <li>Add the game: opponent, date, home or away.</li>
               <li>Copy the game link and send it by text, email, or a school note.</li>
-              <li>Parents open the link, put in a name and email, and watch.</li>
+              <li>Parents open the link and watch. A free game needs no sign-up.</li>
             </ol>
           </section>
 
@@ -81,6 +89,16 @@ export default function LiveStreamGuidePage() {
               <li>Start the stream a few minutes early and open the link on your own phone to check it.</li>
               <li>Keep the score current: it shows on the video for everyone watching.</li>
             </ul>
+            <p>
+              <Link
+                href={COACHES_PATH}
+                className="underline underline-offset-4 hover:text-foreground"
+                data-testid="link-guide-coaches"
+              >
+                Practice a game day
+              </Link>{' '}
+              on your phone before the real one.
+            </p>
           </section>
 
           <section className="rounded-lg border p-4 sm:p-6 space-y-3" aria-labelledby="guide-start">

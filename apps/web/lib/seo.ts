@@ -20,8 +20,23 @@ export const GUIDE_TITLE = 'How to Live Stream a Youth Sports Game';
 export const GUIDE_DESCRIPTION =
   'A game-day checklist for coaches and team parents: the camera, the one link parents keep, free or paid games, and where to put the camera.';
 
+export const COACHES_PATH = '/coaches';
+export const COACHES_TITLE = 'Practice a Game Day for Coaches';
+export const COACHES_DESCRIPTION =
+  'Short practice runs for coaches: put a live stream on your game page, share one camera between teams, and fix it when something goes wrong.';
+
 /** Public pages worth listing for search engines. */
-export const SITEMAP_PATHS: readonly string[] = ['/', '/schools', GUIDE_PATH, '/privacy', '/terms', '/sms'];
+export const SITEMAP_PATHS: readonly string[] = [
+  '/',
+  '/schools',
+  COACHES_PATH,
+  `${COACHES_PATH}/one-game-night`,
+  `${COACHES_PATH}/three-teams-one-camera`,
+  GUIDE_PATH,
+  '/privacy',
+  '/terms',
+  '/sms',
+];
 
 /**
  * Signed-in areas, team watch pages, private watch links, checkout, tests and
@@ -77,10 +92,10 @@ export const KNOWN_TOP_LEVEL_SEGMENTS: readonly string[] = [
   'announcements',
   'api',
   'checkout',
+  'coaches',
   'console',
   'coupons',
   'demo',
-  'demo-complete',
   'direct',
   'forgot-password',
   'game',

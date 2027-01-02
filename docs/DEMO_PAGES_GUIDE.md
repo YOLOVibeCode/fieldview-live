@@ -1,268 +1,36 @@
-# 🎬 Demo & Test Pages - Quick Reference
+# Demo and test pages
 
-**Last Updated:** January 11, 2026
+## Show someone the product
 
-All test pages use the same test game instance, so you can open multiple windows/devices and see real-time sync!
+Send them to the Coaches pages. They run in the browser with made-up teams: no account, no API, and nothing a visitor does reaches a real page.
 
----
+- https://fieldview.live/coaches — pick a game day, plus "Something went wrong"
+- https://fieldview.live/coaches/one-game-night
+- https://fieldview.live/coaches/three-teams-one-camera
 
-## 🚀 Complete Feature Demo (RECOMMENDED)
+`/demo-complete` and `/demo/v2` were removed and now redirect to `/coaches`. The old "complete demo" address (`/test/complete-demo`) has no page; do not send it to anyone.
 
-**URL:** 
-- Local: http://localhost:4300/test/complete-demo
-- Production: https://fieldview.live/test/complete-demo
+### Change or add a practice run
 
-**Features Tested:**
-- ✅ Chat (real-time messaging)
-- ✅ Scoreboard (tap-to-edit)
-- ✅ Collapsible panels (hide to edges)
-- ✅ Draggable panels (move around)
-- ✅ Mobile responsive
-- ✅ Translucent overlays
-- ✅ Email verification
-- ✅ Fullscreen mode
-- ✅ Keyboard shortcuts
+| What | Where |
+|---|---|
+| Texts, replies, games and times | `packages/data-model/src/walkthroughs/coachTextExamples.ts` |
+| The steps a coach taps through | `apps/web/lib/walkthroughs/<name>.ts`, listed in `index.ts` |
+| "Something went wrong" | `apps/web/lib/walkthroughs/rescue.ts` |
+| The player | `apps/web/components/walkthrough/` |
+| Sitemap and page count | `SITEMAP_PATHS` in `apps/web/lib/seo.ts` |
 
-**Why Use This:**
-> **If it works here, it works everywhere!**  
-> This page tests ALL features in one place. Perfect for:
-> - Multi-user testing (open in multiple browsers/devices)
-> - Mobile testing
-> - Feature validation
-> - Demo to stakeholders
+The replies are not free text. `apps/api/src/modules/coach-text/__tests__/practiceGameDays.test.ts` sends every practice text through the real text engine and compares the reply word for word, so a change to a reply template fails that test until the practice run matches. Build `@fieldview/data-model` before running it.
 
-**Keyboard Shortcuts:**
-- `F` - Toggle fullscreen
-- `ESC` - Exit fullscreen
+Use made-up names only. This repository and the pages are public.
 
----
+## Developer test pages
 
-## 💬 Chat Test Pages
+These need the API running on port 4301 and a team page with the address `e2e-test`.
 
-### 1. Basic Chat Test
-**URL:** http://localhost:4300/test/chat
+| Page | Use it for |
+|---|---|
+| http://localhost:4300/test/chat | Chat on its own: register, send, receive in a second window |
+| http://localhost:4300/test/chat-fullscreen | The chat overlay in fullscreen (C for chat, F for fullscreen) |
 
-**Features:**
-- Basic chat functionality
-- Email registration
-- Message sending/receiving
-- Side-by-side with mock video
-
-**Use When:**
-- Testing chat in isolation
-- Debugging chat issues
-- Simple multi-user chat testing
-
-### 2. Fullscreen Chat Test
-**URL:** http://localhost:4300/test/chat-fullscreen
-
-**Features:**
-- Fullscreen translucent chat overlay
-- Gradient animated background
-- Keyboard shortcuts (C for chat, F for fullscreen)
-- Connection status display
-
-**Use When:**
-- Testing fullscreen overlay behavior
-- Testing translucency
-- Testing keyboard shortcuts
-
----
-
-## 🧪 Multi-User Testing
-
-### Setup for Real-Time Testing
-
-1. **Open the Complete Demo in multiple windows/devices:**
-   ```
-   Window 1: http://localhost:4300/test/complete-demo
-   Window 2: http://localhost:4300/test/complete-demo (different browser)
-   Mobile: http://[your-local-ip]:4300/test/complete-demo
-   ```
-
-2. **Register with different emails in each window:**
-   - user1@example.com
-   - user2@example.com
-   - user3@example.com
-
-3. **Test scenarios:**
-   - ✅ Send messages from one window, see in others
-   - ✅ Update scores from one window, see in others
-   - ✅ Test collapse/expand behavior
-   - ✅ Test drag-and-drop in fullscreen
-   - ✅ Test mobile touch interactions
-
----
-
-## 📱 Mobile Testing
-
-### Testing on Physical Device
-
-1. **Find your local IP:**
-   ```bash
-   # macOS/Linux
-   ipconfig getifaddr en0
-   
-   # Or check network settings
-   ```
-
-2. **Access from mobile:**
-   ```
-   http://[your-ip]:4300/test/complete-demo
-   ```
-
-3. **Test mobile-specific features:**
-   - ✅ Touch to edit scores
-   - ✅ Swipe to collapse panels
-   - ✅ Touch-friendly chat input
-   - ✅ Mobile fullscreen behavior
-   - ✅ Keyboard auto-focus
-   - ✅ Scroll behavior
-
----
-
-## 🎯 Testing Checklist
-
-### Chat Testing
-- [ ] Register with email
-- [ ] Send message
-- [ ] Receive message from another window
-- [ ] See message history
-- [ ] Test with 2-3 simultaneous users
-- [ ] Test on mobile device
-- [ ] Test in fullscreen
-- [ ] Test collapse/expand
-- [ ] Test emoji/special characters
-- [ ] Test long messages
-
-### Scoreboard Testing
-- [ ] View current scores
-- [ ] Tap to edit home score
-- [ ] Tap to edit away score
-- [ ] See score updates from other windows
-- [ ] Test with multiple users editing simultaneously
-- [ ] Test on mobile (touch to edit)
-- [ ] Test in fullscreen
-- [ ] Test collapse/expand
-- [ ] Test drag-and-drop position
-- [ ] Verify score persistence
-
-### UI/UX Testing
-- [ ] Collapsible panels work smoothly
-- [ ] Draggable panels in fullscreen
-- [ ] Translucent overlays visible
-- [ ] No UI blocking video content
-- [ ] Mobile responsive layout
-- [ ] Touch targets >= 44x44px
-- [ ] Keyboard navigation works
-- [ ] Fullscreen mode works
-- [ ] Exit fullscreen works
-- [ ] Dark theme consistent
-
----
-
-## 🐛 Common Issues & Solutions
-
-### Issue: "No game available for testing"
-**Solution:**
-```bash
-cd apps/api
-pnpm db:seed
-```
-
-### Issue: Chat messages not syncing
-**Check:**
-1. All windows using same game ID?
-2. API server running? (port 4301)
-3. Check browser console for errors
-4. Check network tab for SSE connection
-
-### Issue: Scores not updating
-**Check:**
-1. User is registered/authenticated?
-2. API server running?
-3. Check POST request to `/api/games/{gameId}/score`
-4. Check browser console for errors
-
-### Issue: Can't test on mobile device
-**Solution:**
-1. Ensure mobile device on same WiFi network
-2. Use your computer's local IP (not localhost)
-3. Ensure firewall allows connections on port 4300
-4. Try accessing http://[your-ip]:4300/test/complete-demo
-
----
-
-## 📊 Test Data
-
-### Test Game
-- **Game ID:** Auto-generated by `/api/direct/e2e-test/bootstrap`
-- **Created:** On first access
-- **Shared:** All test pages use the same game instance
-
-### Test Users
-- Use any email format: `test1@example.com`, `test2@example.com`, etc.
-- No real verification needed (test mode)
-- Each window/device should use a different email
-
----
-
-## 🔗 Quick Links
-
-### Local Development
-- **Complete Demo:** http://localhost:4300/test/complete-demo
-- **Chat Test:** http://localhost:4300/test/chat
-- **Fullscreen Chat:** http://localhost:4300/test/chat-fullscreen
-- **API Health:** http://localhost:4301/health
-
-### Production (if deployed)
-- **Complete Demo:** https://fieldview.live/test/complete-demo
-- **Chat Test:** https://fieldview.live/test/chat
-- **Fullscreen Chat:** https://fieldview.live/test/chat-fullscreen
-
----
-
-## 💡 Pro Tips
-
-1. **Multi-Device Testing:**
-   - Open Complete Demo on desktop in fullscreen
-   - Open on mobile phone simultaneously
-   - Chat between them to see real-time sync
-
-2. **Performance Testing:**
-   - Open 3-5 windows simultaneously
-   - Send rapid messages
-   - Update scores rapidly
-   - Observe lag/performance
-
-3. **UI Testing:**
-   - Test at different screen sizes (responsive design)
-   - Test with browser zoom (125%, 150%)
-   - Test with browser devtools mobile emulation
-
-4. **Feature Validation:**
-   - Use Complete Demo before deploying new features
-   - Share Complete Demo link with stakeholders for demos
-   - Use for user acceptance testing
-
----
-
-## 🎬 Demo Script (for Stakeholders)
-
-1. **Open Complete Demo:** https://fieldview.live/test/complete-demo
-2. **Register:** Enter email to access
-3. **Show Desktop View:** Chat + Scoreboard side-by-side
-4. **Go Fullscreen:** Press F or click button
-5. **Show Translucent Overlays:** Scoreboard (left) + Chat (right)
-6. **Edit Scores:** Tap numbers to edit
-7. **Send Chat Messages:** Type and send
-8. **Show Collapse:** Click arrows to hide panels
-9. **Show Mobile:** Open on phone, demonstrate touch UI
-10. **Multi-User:** Have someone else join and chat
-
----
-
-**Perfect for testing ALL features before deploying to production!** 🚀
-
-**Remember: If it works in Complete Demo, it works everywhere!**
-
+To check chat or the scoreboard with several people, open a game page on the development site in two browsers, or on a phone and a laptop.
